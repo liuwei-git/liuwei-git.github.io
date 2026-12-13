@@ -27,108 +27,149 @@
     details { padding: .75rem 1rem; border: 1px solid #dce4e3; border-radius: 8px; background: #fff; }
     summary { cursor: pointer; font-weight: 600; }
     .answers li { margin-block: .35rem; }
+    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+    legend { padding: 0; }
+    label { display: block; padding: .2rem .4rem; border-radius: 6px; cursor: pointer; }
+    label:hover { background: #e8efed; }
+    input { accent-color: #12695f; }
+    .feedback { margin: .3rem 0 0; font-weight: 600; }
+    .right { color: #116329; }
+    .wrong { color: #a40e26; }
+    label.correct { outline: 2px solid #116329; }
+    label.chosen-wrong { outline: 2px dashed #a40e26; }
+    button { margin: 1rem .5rem 1rem 0; padding: .6rem 1.2rem; font: inherit; font-weight: 600; color: #fff; background: #12695f; border: 0; border-radius: 8px; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: default; }
+    #message { color: #a40e26; font-weight: 600; min-height: 1.7em; margin: .5rem 0 0; }
+    #score { font-size: 1.3rem; font-weight: 700; }
   </style>
 </head>
 <body>
   <main>
     <nav aria-label="数学栏目"><a href="./">返回数学教程与练习</a></nav>
     <h1>多项式运算小测</h1>
-    <p>共 10 题，每题只有一个正确答案。先化简，再从 A、B、C、D 中选出正确结果。做完后可展开答案核对。</p>
+    <p>共 10 题，每题只有一个正确答案。先化简，再从 A、B、C、D 中选出正确结果。全部答完后点“交卷并评分”，系统会自动打分并显示解析。</p>
 
+    <form id="quiz">
     <ol class="questions">
       <li>
-        <p class="prompt">(−a<sup>3</sup>)<sup>2</sup> × a<sup>2</sup> × (−a) = ？</p>
+        <fieldset><legend class="prompt">(−a<sup>3</sup>)<sup>2</sup> × a<sup>2</sup> × (−a) = ？</legend>
         <ul class="choices" role="list">
-          <li><b>A.</b> a<sup>9</sup></li>
-          <li><b>B.</b> −a<sup>9</sup></li>
-          <li><b>C.</b> −a<sup>8</sup></li>
-          <li><b>D.</b> −a<sup>10</sup></li>
+          <li><label><input type="radio" name="q1" value="A"> <b>A.</b> a<sup>9</sup></label></li>
+          <li><label><input type="radio" name="q1" value="B"> <b>B.</b> −a<sup>9</sup></label></li>
+          <li><label><input type="radio" name="q1" value="C"> <b>C.</b> −a<sup>8</sup></label></li>
+          <li><label><input type="radio" name="q1" value="D"> <b>D.</b> −a<sup>10</sup></label></li>
         </ul>
+        <p class="feedback" aria-live="polite"></p>
+        </fieldset>
       </li>
       <li>
-        <p class="prompt">(−2x<sup>2</sup>y)<sup>3</sup> = ？</p>
+        <fieldset><legend class="prompt">(−2x<sup>2</sup>y)<sup>3</sup> = ？</legend>
         <ul class="choices" role="list">
-          <li><b>A.</b> −6x<sup>6</sup>y<sup>3</sup></li>
-          <li><b>B.</b> 8x<sup>6</sup>y<sup>3</sup></li>
-          <li><b>C.</b> −8x<sup>5</sup>y<sup>3</sup></li>
-          <li><b>D.</b> −8x<sup>6</sup>y<sup>3</sup></li>
+          <li><label><input type="radio" name="q2" value="A"> <b>A.</b> −6x<sup>6</sup>y<sup>3</sup></label></li>
+          <li><label><input type="radio" name="q2" value="B"> <b>B.</b> 8x<sup>6</sup>y<sup>3</sup></label></li>
+          <li><label><input type="radio" name="q2" value="C"> <b>C.</b> −8x<sup>5</sup>y<sup>3</sup></label></li>
+          <li><label><input type="radio" name="q2" value="D"> <b>D.</b> −8x<sup>6</sup>y<sup>3</sup></label></li>
         </ul>
+        <p class="feedback" aria-live="polite"></p>
+        </fieldset>
       </li>
       <li>
-        <p class="prompt">(3a<sup>2</sup>b)(−2ab<sup>3</sup>) = ？</p>
+        <fieldset><legend class="prompt">(3a<sup>2</sup>b)(−2ab<sup>3</sup>) = ？</legend>
         <ul class="choices" role="list">
-          <li><b>A.</b> −6a<sup>3</sup>b<sup>4</sup></li>
-          <li><b>B.</b> 6a<sup>3</sup>b<sup>4</sup></li>
-          <li><b>C.</b> −6a<sup>2</sup>b<sup>3</sup></li>
-          <li><b>D.</b> −6a<sup>3</sup>b<sup>3</sup></li>
+          <li><label><input type="radio" name="q3" value="A"> <b>A.</b> −6a<sup>3</sup>b<sup>4</sup></label></li>
+          <li><label><input type="radio" name="q3" value="B"> <b>B.</b> 6a<sup>3</sup>b<sup>4</sup></label></li>
+          <li><label><input type="radio" name="q3" value="C"> <b>C.</b> −6a<sup>2</sup>b<sup>3</sup></label></li>
+          <li><label><input type="radio" name="q3" value="D"> <b>D.</b> −6a<sup>3</sup>b<sup>3</sup></label></li>
         </ul>
+        <p class="feedback" aria-live="polite"></p>
+        </fieldset>
       </li>
       <li>
-        <p class="prompt">4x<sup>2</sup>y − 3xy<sup>2</sup> − 6x<sup>2</sup>y + 5xy<sup>2</sup> = ？</p>
+        <fieldset><legend class="prompt">4x<sup>2</sup>y − 3xy<sup>2</sup> − 6x<sup>2</sup>y + 5xy<sup>2</sup> = ？</legend>
         <ul class="choices" role="list">
-          <li><b>A.</b> 2x<sup>2</sup>y + 2xy<sup>2</sup></li>
-          <li><b>B.</b> −2x<sup>2</sup>y − 2xy<sup>2</sup></li>
-          <li><b>C.</b> −2x<sup>2</sup>y + 2xy<sup>2</sup></li>
-          <li><b>D.</b> −2x<sup>2</sup>y + 8xy<sup>2</sup></li>
+          <li><label><input type="radio" name="q4" value="A"> <b>A.</b> 2x<sup>2</sup>y + 2xy<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q4" value="B"> <b>B.</b> −2x<sup>2</sup>y − 2xy<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q4" value="C"> <b>C.</b> −2x<sup>2</sup>y + 2xy<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q4" value="D"> <b>D.</b> −2x<sup>2</sup>y + 8xy<sup>2</sup></label></li>
         </ul>
+        <p class="feedback" aria-live="polite"></p>
+        </fieldset>
       </li>
       <li>
-        <p class="prompt">−3x(2x<sup>2</sup> − xy + 4) = ？</p>
+        <fieldset><legend class="prompt">−3x(2x<sup>2</sup> − xy + 4) = ？</legend>
         <ul class="choices" role="list">
-          <li><b>A.</b> −6x<sup>3</sup> − 3x<sup>2</sup>y − 12x</li>
-          <li><b>B.</b> −6x<sup>3</sup> + 3x<sup>2</sup>y − 12x</li>
-          <li><b>C.</b> −6x<sup>3</sup> + 3x<sup>2</sup>y + 12x</li>
-          <li><b>D.</b> −6x<sup>3</sup> + 3x<sup>2</sup>y − 12</li>
+          <li><label><input type="radio" name="q5" value="A"> <b>A.</b> −6x<sup>3</sup> − 3x<sup>2</sup>y − 12x</label></li>
+          <li><label><input type="radio" name="q5" value="B"> <b>B.</b> −6x<sup>3</sup> + 3x<sup>2</sup>y − 12x</label></li>
+          <li><label><input type="radio" name="q5" value="C"> <b>C.</b> −6x<sup>3</sup> + 3x<sup>2</sup>y + 12x</label></li>
+          <li><label><input type="radio" name="q5" value="D"> <b>D.</b> −6x<sup>3</sup> + 3x<sup>2</sup>y − 12</label></li>
         </ul>
+        <p class="feedback" aria-live="polite"></p>
+        </fieldset>
       </li>
       <li>
-        <p class="prompt">(2a<sup>2</sup> − 3ab + b<sup>2</sup>) − (a<sup>2</sup> + 2ab − 4b<sup>2</sup>) = ？</p>
+        <fieldset><legend class="prompt">(2a<sup>2</sup> − 3ab + b<sup>2</sup>) − (a<sup>2</sup> + 2ab − 4b<sup>2</sup>) = ？</legend>
         <ul class="choices" role="list">
-          <li><b>A.</b> a<sup>2</sup> − 5ab + 5b<sup>2</sup></li>
-          <li><b>B.</b> a<sup>2</sup> − ab − 3b<sup>2</sup></li>
-          <li><b>C.</b> a<sup>2</sup> − 5ab − 3b<sup>2</sup></li>
-          <li><b>D.</b> 3a<sup>2</sup> − ab − 3b<sup>2</sup></li>
+          <li><label><input type="radio" name="q6" value="A"> <b>A.</b> a<sup>2</sup> − 5ab + 5b<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q6" value="B"> <b>B.</b> a<sup>2</sup> − ab − 3b<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q6" value="C"> <b>C.</b> a<sup>2</sup> − 5ab − 3b<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q6" value="D"> <b>D.</b> 3a<sup>2</sup> − ab − 3b<sup>2</sup></label></li>
         </ul>
+        <p class="feedback" aria-live="polite"></p>
+        </fieldset>
       </li>
       <li>
-        <p class="prompt">(2x − 3)(x + 4) = ？</p>
+        <fieldset><legend class="prompt">(2x − 3)(x + 4) = ？</legend>
         <ul class="choices" role="list">
-          <li><b>A.</b> 2x<sup>2</sup> + 11x − 12</li>
-          <li><b>B.</b> 2x<sup>2</sup> + 5x + 12</li>
-          <li><b>C.</b> 2x<sup>2</sup> − 5x − 12</li>
-          <li><b>D.</b> 2x<sup>2</sup> + 5x − 12</li>
+          <li><label><input type="radio" name="q7" value="A"> <b>A.</b> 2x<sup>2</sup> + 11x − 12</label></li>
+          <li><label><input type="radio" name="q7" value="B"> <b>B.</b> 2x<sup>2</sup> + 5x + 12</label></li>
+          <li><label><input type="radio" name="q7" value="C"> <b>C.</b> 2x<sup>2</sup> − 5x − 12</label></li>
+          <li><label><input type="radio" name="q7" value="D"> <b>D.</b> 2x<sup>2</sup> + 5x − 12</label></li>
         </ul>
+        <p class="feedback" aria-live="polite"></p>
+        </fieldset>
       </li>
       <li>
-        <p class="prompt">(3m − 2n)<sup>2</sup> = ？</p>
+        <fieldset><legend class="prompt">(3m − 2n)<sup>2</sup> = ？</legend>
         <ul class="choices" role="list">
-          <li><b>A.</b> 9m<sup>2</sup> + 4n<sup>2</sup></li>
-          <li><b>B.</b> 9m<sup>2</sup> − 6mn + 4n<sup>2</sup></li>
-          <li><b>C.</b> 9m<sup>2</sup> − 12mn + 4n<sup>2</sup></li>
-          <li><b>D.</b> 9m<sup>2</sup> − 12mn − 4n<sup>2</sup></li>
+          <li><label><input type="radio" name="q8" value="A"> <b>A.</b> 9m<sup>2</sup> + 4n<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q8" value="B"> <b>B.</b> 9m<sup>2</sup> − 6mn + 4n<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q8" value="C"> <b>C.</b> 9m<sup>2</sup> − 12mn + 4n<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q8" value="D"> <b>D.</b> 9m<sup>2</sup> − 12mn − 4n<sup>2</sup></label></li>
         </ul>
+        <p class="feedback" aria-live="polite"></p>
+        </fieldset>
       </li>
       <li>
-        <p class="prompt">(x + 2y)(x − 2y) + 3y<sup>2</sup> = ？</p>
+        <fieldset><legend class="prompt">(x + 2y)(x − 2y) + 3y<sup>2</sup> = ？</legend>
         <ul class="choices" role="list">
-          <li><b>A.</b> x<sup>2</sup> + y<sup>2</sup></li>
-          <li><b>B.</b> x<sup>2</sup> − y<sup>2</sup></li>
-          <li><b>C.</b> x<sup>2</sup> − 4xy − y<sup>2</sup></li>
-          <li><b>D.</b> x<sup>2</sup> − 4y<sup>2</sup></li>
+          <li><label><input type="radio" name="q9" value="A"> <b>A.</b> x<sup>2</sup> + y<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q9" value="B"> <b>B.</b> x<sup>2</sup> − y<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q9" value="C"> <b>C.</b> x<sup>2</sup> − 4xy − y<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q9" value="D"> <b>D.</b> x<sup>2</sup> − 4y<sup>2</sup></label></li>
         </ul>
+        <p class="feedback" aria-live="polite"></p>
+        </fieldset>
       </li>
       <li>
-        <p class="prompt">(a + 2b)(a − b) − a(a + b) = ？</p>
+        <fieldset><legend class="prompt">(a + 2b)(a − b) − a(a + b) = ？</legend>
         <ul class="choices" role="list">
-          <li><b>A.</b> −2b<sup>2</sup></li>
-          <li><b>B.</b> 2b<sup>2</sup></li>
-          <li><b>C.</b> 2ab − 2b<sup>2</sup></li>
-          <li><b>D.</b> −ab − 2b<sup>2</sup></li>
+          <li><label><input type="radio" name="q10" value="A"> <b>A.</b> −2b<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q10" value="B"> <b>B.</b> 2b<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q10" value="C"> <b>C.</b> 2ab − 2b<sup>2</sup></label></li>
+          <li><label><input type="radio" name="q10" value="D"> <b>D.</b> −ab − 2b<sup>2</sup></label></li>
         </ul>
+        <p class="feedback" aria-live="polite"></p>
+        </fieldset>
       </li>
     </ol>
-
-    <details>
+    <p id="message" role="status"></p>
+    <button type="submit">交卷并评分</button>
+    <button type="button" id="retry" hidden>重新作答</button>
+    </form>
+    <section id="result" hidden aria-labelledby="result-title">
+    <h2 id="result-title">成绩</h2>
+    <p id="score"></p>
+    <details open>
       <summary>查看答案与解析</summary>
       <ol class="answers">
         <li><strong>B。</strong> 平方后得到 a<sup>6</sup>，再相乘时指数相加：6 + 2 + 1 = 9。系数为 −1。</li>
@@ -143,6 +184,46 @@
         <li><strong>A。</strong> 第一部分展开得 a<sup>2</sup> + ab − 2b<sup>2</sup>，减去 a<sup>2</sup> + ab 后，只剩 −2b<sup>2</sup>。</li>
       </ol>
     </details>
+    </section>
   </main>
+  <script>
+    const key = ['B','D','A','C','B','A','D','C','B','A'];
+    const form = document.getElementById('quiz');
+    const msg = document.getElementById('message');
+    const result = document.getElementById('result');
+    const retry = document.getElementById('retry');
+    const submit = form.querySelector('button[type=submit]');
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const picks = key.map((_, i) => form.querySelector(`input[name=q${i + 1}]:checked`));
+      const missing = picks.map((p, i) => p ? 0 : i + 1).filter(Boolean);
+      if (missing.length) { msg.textContent = `还有 ${missing.length} 题没答：第 ${missing.join('、')} 题。`; return; }
+      msg.textContent = '';
+      let score = 0;
+      picks.forEach((p, i) => {
+        const ok = p.value === key[i];
+        if (ok) score++;
+        const fs = p.closest('fieldset');
+        fs.querySelectorAll('input').forEach(x => {
+          x.disabled = true;
+          if (x.value === key[i]) x.parentElement.classList.add('correct');
+          else if (x === p) x.parentElement.classList.add('chosen-wrong');
+        });
+        const fb = fs.querySelector('.feedback');
+        fb.className = 'feedback ' + (ok ? 'right' : 'wrong');
+        fb.textContent = ok ? '✓ 正确' : `✗ 错误：你选 ${p.value}，正确答案是 ${key[i]}`;
+      });
+      document.getElementById('score').textContent = `得分：${score} / 10（${score * 10} 分）`;
+      result.hidden = false; submit.disabled = true; retry.hidden = false;
+      result.scrollIntoView({behavior: 'smooth'});
+    });
+    retry.addEventListener('click', () => {
+      form.reset();
+      form.querySelectorAll('input').forEach(x => { x.disabled = false; x.parentElement.className = ''; });
+      form.querySelectorAll('.feedback').forEach(f => { f.textContent = ''; f.className = 'feedback'; });
+      result.hidden = true; submit.disabled = false; retry.hidden = true; msg.textContent = '';
+      window.scrollTo({top: 0, behavior: 'smooth'});
+    });
+  </script>
 </body>
 </html>
