@@ -1,0 +1,990 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="A practical interactive tutorial on CUDA and NVIDIA Hopper (SM90a) GPU optimization for LLM inference: Roofline, coalescing, kernel fusion, CUDA Graphs, TMA, WGMMA, 4-bit lop3 dequantization, chunked recurrences, and speculative decoding.">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>From Basic CUDA to Hopper Peak — GPU Optimization Tutorial | Liu Wei</title>
+<style>
+:root{
+  --bg:#f4f5f1;--surface:#ffffff;--surface-2:#f8f9f6;--ink:#202b39;--muted:#5b6b69;
+  --line:#dce4e3;--accent:#12695f;--accent-soft:#e4f2ef;--accent-ink:#0c4d45;
+  --warn:#b45309;--warn-soft:#fef3c7;--good:#15803d;--good-soft:#dcfce7;
+  --bad:#b91c1c;--bad-soft:#fee2e2;--code-bg:#161e29;--code-ink:#e6edf3;
+  --shadow:0 2px 12px rgba(32,43,57,.05);
+}
+[data-theme="dark"]{
+  --bg:#0f1419;--surface:#161d24;--surface-2:#1c252e;--ink:#e6edf3;--muted:#9aa8b4;
+  --line:#283440;--accent:#3fb8a7;--accent-soft:#14322e;--accent-ink:#7de0d2;
+  --warn:#f59e0b;--warn-soft:#33240d;--good:#4ade80;--good-soft:#122b1c;
+  --bad:#f87171;--bad-soft:#331515;--code-bg:#0b1016;--code-ink:#e6edf3;
+  --shadow:0 2px 16px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 "Segoe UI",-apple-system,BlinkMacSystemFont,Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-underline-offset:3px}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+.site-header{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 24px;background:var(--surface);border-bottom:1px solid var(--line)}
+.site-brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink);font-weight:600;font-size:15px}
+.brand-symbol{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;background:var(--accent);color:#fff;font-family:Georgia,serif;font-size:16px}
+.site-trail{color:var(--muted);font-weight:400;font-size:13px;border-left:1px solid var(--line);padding-left:10px}
+.site-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.site-actions a,.site-actions button{font:inherit;font-size:13px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);text-decoration:none;cursor:pointer}
+.site-actions a:hover,.site-actions button:hover{border-color:var(--accent);color:var(--accent)}
+
+.course-shell{display:grid;grid-template-columns:280px minmax(0,1fr);max-width:1280px;margin:0 auto;align-items:start}
+.course-rail{position:sticky;top:57px;height:calc(100vh - 57px);overflow-y:auto;padding:24px 18px 28px;border-right:1px solid var(--line);background:var(--surface)}
+.rail-mobile-head{display:none}
+.rail-kicker{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 6px}
+.rail-title{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:24px;line-height:1.2;margin:0 0 6px}
+.rail-subtitle{font-size:13px;color:var(--muted);margin:0 0 16px}
+.rail-progress{margin:0 0 16px;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.rail-track{height:6px;border-radius:999px;background:var(--line);margin-top:8px;overflow:hidden}
+.rail-track i{display:block;height:100%;width:0%;background:var(--accent);transition:width .25s ease}
+.rail-list{display:flex;flex-direction:column;gap:4px}
+.rail-item{display:flex;align-items:flex-start;gap:9px;padding:8px 10px;border-radius:8px;text-decoration:none;color:var(--ink);font-size:13px;line-height:1.35;border:1px solid transparent}
+.rail-item:hover{background:var(--surface-2)}
+.rail-item.active{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.rail-num{flex:0 0 22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
+.rail-item.done .rail-num{background:var(--good-soft);color:var(--good);border-color:var(--good)}
+.rail-item.active .rail-num{background:var(--accent);color:#fff;border-color:var(--accent)}
+.rail-footer{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);line-height:1.5}
+
+.course-main{padding:36px clamp(20px,4vw,52px) 80px;max-width:920px}
+.hero{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:clamp(24px,4vw,38px);box-shadow:var(--shadow);margin-bottom:28px}
+.hero-kicker{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 8px}
+.hero h1{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:clamp(28px,4vw,40px);line-height:1.18;margin:0 0 12px}
+.hero p{margin:0 0 16px;color:var(--muted);font-size:15.5px}
+.hero-pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.pill{font-size:12.5px;padding:5px 11px;border-radius:999px;background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.prereq{margin-top:18px;padding:12px 14px;border-radius:10px;background:var(--surface-2);border-left:4px solid var(--accent);font-size:13.5px;color:var(--ink)}
+
+.lesson{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:clamp(22px,3.5vw,34px);box-shadow:var(--shadow);margin-bottom:28px;scroll-margin-top:76px}
+.lesson-tag{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin:0 0 6px}
+.lesson h2{font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:clamp(22px,3vw,29px);line-height:1.25;margin:0 0 12px}
+.lesson h3{font-size:16px;font-weight:700;margin:22px 0 8px;color:var(--ink)}
+.lesson p{margin:0 0 12px}
+.lesson ul{margin:8px 0 14px;padding-left:20px}
+.lesson li{margin:0 0 6px}
+
+.callout{padding:13px 16px;border-radius:10px;margin:14px 0;font-size:14px;border:1px solid var(--line);background:var(--surface-2)}
+.callout.tip{background:var(--accent-soft);border-color:var(--accent)}
+.callout.warn{background:var(--warn-soft);border-color:var(--warn)}
+.callout strong{display:block;margin-bottom:3px;color:var(--ink)}
+
+code{font-family:"Cascadia Code",Consolas,ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:var(--surface-2);border:1px solid var(--line);padding:1px 5px;border-radius:4px}
+pre{margin:12px 0 16px;padding:15px 16px;border-radius:10px;background:var(--code-bg);color:var(--code-ink);overflow-x:auto;font:12.8px/1.55 "Cascadia Code",Consolas,ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid #263242}
+pre code{background:none;border:0;padding:0;color:inherit;font-size:inherit}
+.cm{color:#7ee787}.kw{color:#ff7b72}.ty{color:#79c0ff}.nu{color:#ffa657}
+
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0}
+.compare > div{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--surface-2)}
+.compare .lbl{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;margin:0 0 6px}
+.compare .lbl.bad{color:var(--bad)}.compare .lbl.good{color:var(--good)}
+.compare pre{margin:6px 0 0;font-size:12px}
+
+.lab{margin:18px 0;padding:16px 18px;border-radius:12px;border:1.5px solid var(--accent);background:var(--surface-2)}
+.lab-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.lab-title{font-size:14px;font-weight:700;color:var(--accent-ink);display:flex;align-items:center;gap:8px}
+.lab-badge{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--accent);color:#fff;text-transform:uppercase;letter-spacing:.05em}
+.controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:8px 0 12px}
+.ctrl{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted);min-width:140px}
+.ctrl b{color:var(--ink)}
+.ctrl input[type="range"]{accent-color:var(--accent);width:100%}
+.btn-group{display:flex;gap:6px;flex-wrap:wrap}
+.seg-btn{font:inherit;font-size:12.5px;padding:5px 11px;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+.seg-btn.active{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+.stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-top:10px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:9px 12px}
+.stat span{display:block;font-size:11.5px;color:var(--muted)}
+.stat b{font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums}
+.stat b.good{color:var(--good)}.stat b.warn{color:var(--warn)}
+
+.tbl{width:100%;border-collapse:collapse;font-size:13.5px;margin:12px 0 16px}
+.tbl th,.tbl td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl th{background:var(--surface-2);font-weight:600;color:var(--muted);font-size:12.5px}
+.tbl td.num,.tbl th.num{text-align:right;font-variant-numeric:tabular-nums}
+
+.quiz{margin-top:20px;padding:15px 16px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line)}
+.quiz-q{font-weight:600;font-size:14px;margin:0 0 10px}
+.quiz-opts{display:grid;gap:7px}
+.quiz-opt{text-align:left;font:inherit;font-size:13.5px;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;transition:border-color .15s}
+.quiz-opt:hover{border-color:var(--accent)}
+.quiz-opt.correct{background:var(--good-soft);border-color:var(--good);color:var(--ink);font-weight:600}
+.quiz-opt.wrong{background:var(--bad-soft);border-color:var(--bad);color:var(--ink)}
+.quiz-fb{margin-top:9px;font-size:13px;min-height:18px;color:var(--muted)}
+
+svg.diagram{display:block;width:100%;height:auto;margin:10px 0}
+svg.diagram text{font-family:"Segoe UI",-apple-system,Roboto,Arial,sans-serif}
+
+.bit-grid{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.bit-cell{width:38px;padding:6px 0;text-align:center;border-radius:7px;border:1px solid var(--line);background:var(--surface);font-family:Consolas,monospace;font-size:13px}
+.bit-cell small{display:block;font-size:10px;color:var(--muted)}
+.bit-cell.sign{background:var(--warn-soft);border-color:var(--warn)}
+.bit-cell.exp{background:var(--accent-soft);border-color:var(--accent)}
+.bit-cell.man{background:var(--good-soft);border-color:var(--good)}
+
+.course-foot{margin-top:24px;padding-top:18px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+
+@media(max-width:960px){
+  .course-shell{grid-template-columns:1fr}
+  .course-rail{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:16px}
+  .rail-mobile-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+  .rail-mobile-head button{font:inherit;font-size:12.5px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);cursor:pointer}
+  .rail-body.collapsed{display:none}
+  .compare{grid-template-columns:1fr}
+  .site-trail{display:none}
+}
+</style>
+</head>
+<body>
+<header class="site-header">
+  <a class="site-brand" href="/"><span class="brand-symbol" aria-hidden="true">⚡</span> Liu Wei <span class="site-trail">The learning collection</span></a>
+  <div class="site-actions">
+    <a href="/">Home ↗</a>
+    <a href="cuda-hopper-optimization.html" download>Save HTML ↓</a>
+    <button id="theme-toggle" type="button">Dark mode</button>
+  </div>
+</header>
+
+<div class="course-shell">
+  <aside class="course-rail" aria-label="Course curriculum">
+    <div class="rail-mobile-head">
+      <span style="font-size:13px;font-weight:600">10 lessons · Basic CUDA → Hopper Peak</span>
+      <button id="curriculum-toggle" type="button" aria-expanded="false">Show lessons</button>
+    </div>
+    <div class="rail-body" id="rail-body">
+      <p class="rail-kicker">Hands-on GPU Course</p>
+      <h2 class="rail-title">From basic CUDA<br>to Hopper peak.</h2>
+      <p class="rail-subtitle">Intuition. Hardware. Real PTX. Zero fluff.</p>
+      <div class="rail-progress">
+        <span id="rail-progress-text">0 of 10 checks mastered</span>
+        <div class="rail-track"><i id="rail-progress-bar"></i></div>
+      </div>
+      <nav class="rail-list" id="rail-list" aria-label="Lessons"></nav>
+      <div class="rail-footer">Every lesson follows 4 steps:<br>Bottleneck → Hardware Model → Code → Quick Check</div>
+    </div>
+  </aside>
+
+  <main class="course-main">
+    <section class="hero">
+      <p class="hero-kicker">Interactive Tutorial · NVIDIA Hopper (SM90a) &amp; LLM Inference</p>
+      <h1>How to make a pure C++/CUDA inference engine beat general frameworks</h1>
+      <p>Writing a working CUDA kernel is easy. Making it saturate a 3.9 TB/s, 1,979 TFLOPS Hopper GPU — without PyTorch, Python, or a 500 MB vendor math library — requires understanding ten specific hardware ideas. This guide teaches every one of them from first principles.</p>
+      <div class="hero-pills">
+        <span class="pill">10 Progressive Lessons</span>
+        <span class="pill">5 Interactive Labs</span>
+        <span class="pill">10 Knowledge Checks</span>
+        <span class="pill">NVIDIA H100 / SM90a</span>
+      </div>
+      <div class="prereq"><strong>Assumed background:</strong> Only basic CUDA — you know what a <code>__global__</code> kernel, a thread block, a warp (32 threads), global memory (HBM), shared memory (SMEM), and <code>__syncthreads()</code> are. Every advanced concept (Roofline, warp shuffles, CUDA Graphs, TMA, <code>wgmma</code>, <code>lop3</code>) is introduced gently from scratch.</div>
+    </section>
+
+    <!-- ==================== LESSON 1 ==================== -->
+    <article class="lesson" id="l1" data-title="The Roofline Mental Model">
+      <p class="lesson-tag">Lesson 01 · Performance First Principles</p>
+      <h2>The Roofline Mental Model: Why Your GPU Is Probably Idle</h2>
+      <p>Before you touch a single line of CUDA, ask one question: <strong>is this kernel waiting for math, or waiting for memory?</strong> Almost every slow GPU kernel is slow because the developer optimized the wrong one.</p>
+      <p>An NVIDIA H100 NVL can perform <strong>~1,979 TFLOPS</strong> of FP8 matrix math (989 TFLOPS BF16), yet its HBM3 memory delivers <strong>~3.9 TB/s</strong>. Divide compute by bandwidth and you get the GPU's <strong>ridge point</strong>:</p>
+      <div class="callout tip">
+        <strong>The Ridge Point Rule (H100 NVL)</strong>
+        FP8: <code>1,979 TFLOPS / 3.9 TB/s ≈ 507 FLOPs per byte</code> &nbsp;|&nbsp; BF16: <code>989 / 3.9 ≈ 254 FLOPs per byte</code>.<br>
+        If your kernel performs fewer FLOPs per byte moved from HBM, the Tensor Cores sit idle waiting for memory!
+      </div>
+      <p>Now apply this to a linear layer <code>Y = X · W<sup>T</sup></code> where <code>X</code> is <code>[M, K]</code> (M tokens in your batch) and <code>W</code> is <code>[N, K]</code>:</p>
+      <ul>
+        <li>Total math: <code>2 · M · N · K</code> FLOPs.</li>
+        <li>Bytes moved from HBM (when <code>M</code> is small, weights dominate): <code>N · K · bytes_per_weight</code>.</li>
+        <li><strong>Arithmetic Intensity</strong> ≈ <code>2 · M / bytes_per_weight</code> FLOPs/byte!</li>
+      </ul>
+      <p>Look at that astonishingly simple formula: <code>2 · M / bytes_per_weight</code>. At <code>M = 1</code> token (single-stream decoding) with BF16 weights (2 bytes), arithmetic intensity is just <strong>1 FLOP/byte</strong> — 250× below the ridge point! Optimizing Tensor Core instructions at <code>M = 1</code> buys you literally <strong>0% speedup</strong>. Shrinking weight bytes (BF16 → FP8 → 4-bit) buys you an instant <strong>2× to 4× speedup</strong>!</p>
+
+      <div class="lab" id="lab-roofline">
+        <div class="lab-head">
+          <span class="lab-title"><span class="lab-badge">Lab 1</span> H100 Roofline &amp; Linear-Layer Regime Explorer</span>
+        </div>
+        <div class="controls">
+          <label class="ctrl"><span>Batch tokens <b>M = <span id="rf-m-val">8</span></b></span><input id="rf-m" type="range" min="1" max="512" value="8"></label>
+          <div class="ctrl"><span>Weight Precision</span>
+            <div class="btn-group" id="rf-prec">
+              <button type="button" class="seg-btn" data-bpw="2" data-peak="989">BF16 (2 B)</button>
+              <button type="button" class="seg-btn active" data-bpw="1" data-peak="1979">FP8 (1 B)</button>
+              <button type="button" class="seg-btn" data-bpw="0.5" data-peak="1979">W4A8 (0.5 B)</button>
+            </div>
+          </div>
+          <label class="ctrl"><span>Matrix size <b>N = K = <span id="rf-k-val">4096</span></b></span><input id="rf-k" type="range" min="1024" max="12288" step="1024" value="4096"></label>
+        </div>
+        <svg id="rf-svg" class="diagram" viewBox="0 0 680 185" role="img" aria-label="Interactive H100 Roofline diagram"></svg>
+        <div class="stat-row">
+          <div class="stat"><span>Arithmetic Intensity</span><b id="rf-ai">—</b></div>
+          <div class="stat"><span>Regime</span><b id="rf-regime">—</b></div>
+          <div class="stat"><span>Weight Traffic</span><b id="rf-bytes">—</b></div>
+          <div class="stat"><span>Hardware Floor Time</span><b id="rf-time">—</b></div>
+        </div>
+      </div>
+
+      <div class="quiz" data-quiz="q1" data-answer="1">
+        <p class="quiz-q">Quick Check 1: You are decoding 4 tokens at once (M = 4) through a 4096×4096 FP8 linear layer on H100. Which optimization helps most?</p>
+        <div class="quiz-opts">
+          <button type="button" class="quiz-opt" data-idx="0">Unrolling the inner Tensor Core math loop to issue more FLOPs per cycle</button>
+          <button type="button" class="quiz-opt" data-idx="1">Cutting weight bytes loaded from HBM (e.g., 4-bit weights or fusing two layers that share X)</button>
+          <button type="button" class="quiz-opt" data-idx="2">Increasing precision from FP8 to FP32 so there are no conversion instructions</button>
+        </div>
+        <div class="quiz-fb" data-explain="At M = 4 in FP8, arithmetic intensity is ~8 FLOPs/byte — 60× below H100's 507 FLOPs/byte ridge point. You are 100% memory-bandwidth bound, so cutting bytes from HBM directly cuts latency."></div>
+      </div>
+    </article>
+
+    <!-- ==================== LESSON 2 ==================== -->
+    <article class="lesson" id="l2" data-title="Coalescing, uint4 &amp; Cache Hints">
+      <p class="lesson-tag">Lesson 02 · Saturating HBM Bandwidth</p>
+      <h2>Memory Coalescing, 128-bit Vector Loads (<code>uint4</code>), and Cache Hints</h2>
+      <p>Knowing a kernel is memory-bound is step 1. Actually reaching <strong>3.2+ TB/s</strong> out of H100's 3.9 TB/s HBM3 requires feeding the memory controller in the exact chunks it loves.</p>
+      <h3>1. Coalescing: 32 threads must walk side-by-side</h3>
+      <p>A warp (32 threads) executes one load instruction together. The GPU memory system fetches data in <strong>32-byte sectors</strong> (4 sectors = one 128-byte cache line). If thread <code>t</code> reads address <code>base + t * 4</code>, all 32 threads pack into a single 128-byte transaction. If thread <code>t</code> jumps by a large stride, each thread triggers its own 32-byte sector fetch — wasting up to <strong>87.5% of HBM bandwidth</strong>.</p>
+      <h3>2. <code>uint4</code> (128-bit) vectorized loads: 4× fewer instructions</h3>
+      <p>A single thread can load <strong>16 bytes at once</strong> using <code>uint4</code> (that is 8 BF16 values or 16 FP8 values in one instruction). Across a 32-thread warp, one <code>uint4</code> instruction moves <strong>512 bytes</strong> cleanly across 4 contiguous cache lines, slashing instruction-issue overhead and maximizing memory-level parallelism (in-flight requests).</p>
+      <h3>3. Cache streaming hint (<code>ld.global.cs</code>): protect your L2!</h3>
+      <p>Hopper has a precious <strong>50 MB L2 cache</strong>. During small-batch LLM decode, activations <code>X</code> are tiny (~tens of KB) and reused many times, while weights <code>W</code> are gigabytes and read <em>only once per forward pass</em>. Standard loads push weights into L2 and evict your hot activations! Marking weight loads with PTX <code>ld.global.cs.v4.u32</code> ("cache streaming" / evict-first) tells L2: <em>"stream this weight straight to registers and drop it immediately — leave L2 for activations!"</em></p>
+
+      <div class="compare">
+        <div>
+          <p class="lbl bad">Naive scalar load (slow)</p>
+          <pre><code><span class="cm">// 1 BF16 (2 B) per instruction -> 64 B/warp</span>
+<span class="kw">for</span> (<span class="ty">int</span> i = threadIdx.x; i &lt; D; i += blockDim.x) {
+  <span class="ty">float</span> x = __bfloat162float(row[i]);
+  sum_sq += x * x;
+}</code></pre>
+        </div>
+        <div>
+          <p class="lbl good">128-bit uint4 + cache-streaming load</p>
+          <pre><code><span class="cm">// 8 BF16 (16 B) per instruction -> 512 B/warp!</span>
+<span class="ty">uint4</span> v = *(<span class="kw">const</span> <span class="ty">uint4</span>*)(row + i * <span class="nu">8</span>);
+<span class="cm">// Or for giant one-shot weights:</span>
+<span class="kw">asm volatile</span>(<span class="cm">"ld.global.cs.v4.u32 {%0,%1,%2,%3}, [%4];"</span>
+  : <span class="cm">"=r"</span>(r.x),<span class="cm">"=r"</span>(r.y),<span class="cm">"=r"</span>(r.z),<span class="cm">"=r"</span>(r.w) : <span class="cm">"l"</span>(ptr));</code></pre>
+        </div>
+      </div>
+
+      <div class="lab" id="lab-coalesce">
+        <div class="lab-head"><span class="lab-title"><span class="lab-badge">Lab 2</span> Warp Memory Sector Visualizer (32 Threads)</span></div>
+        <div class="controls">
+          <div class="btn-group" id="coal-mode">
+            <button type="button" class="seg-btn active" data-mode="strided">Strided float (stride = 32)</button>
+            <button type="button" class="seg-btn" data-mode="coal">Coalesced float (4 B/thread)</button>
+            <button type="button" class="seg-btn" data-mode="vec4">Vectorized uint4 (16 B/thread)</button>
+          </div>
+        </div>
+        <svg id="coal-svg" class="diagram" viewBox="0 0 680 128" role="img" aria-label="Memory sector visualizer"></svg>
+        <div class="stat-row">
+          <div class="stat"><span>Useful Bytes Loaded</span><b id="coal-useful">—</b></div>
+          <div class="stat"><span>32 B HBM Sectors Fetched</span><b id="coal-sectors">—</b></div>
+          <div class="stat"><span>Bus Efficiency</span><b id="coal-eff">—</b></div>
+          <div class="stat"><span>Instructions per 512 B</span><b id="coal-ins">—</b></div>
+        </div>
+      </div>
+
+      <div class="quiz" data-quiz="q2" data-answer="2">
+        <p class="quiz-q">Quick Check 2: Why do we use <code>ld.global.cs</code> (cache-streaming) when reading large model weight matrices during decode?</p>
+        <div class="quiz-opts">
+          <button type="button" class="quiz-opt" data-idx="0">It compresses FP8 weights in hardware before they leave HBM</button>
+          <button type="button" class="quiz-opt" data-idx="1">It bypasses thread synchronization inside a warp</button>
+          <button type="button" class="quiz-opt" data-idx="2">It marks one-shot weights as evict-first so they do not kick small, reused activations out of the 50 MB L2 cache</button>
+        </div>
+        <div class="quiz-fb" data-explain="Weights are gigabytes and only touched once per decode step, while activations and KV states are reused repeatedly. Evict-first streaming keeps L2 hot for reusable data."></div>
+      </div>
+    </article>
+
+    <!-- ==================== LESSON 3 ==================== -->
+    <article class="lesson" id="l3" data-title="Kernel Fusion">
+      <p class="lesson-tag">Lesson 03 · Eliminating Memory Round-Trips</p>
+      <h2>Kernel Fusion: Never Write an Intermediate Tensor You Immediately Read Back</h2>
+      <p>Think about what happens between every two layers of a Transformer: <code>Residual Add</code> → <code>RMSNorm</code> → <code>Dynamic FP8 Quantization</code>. In an unfused pipeline (like eager PyTorch), each step launches a separate kernel:</p>
+      <ol>
+        <li><strong>Add kernel:</strong> reads <code>residual</code> + <code>delta</code> from HBM, writes <code>residual</code> back to HBM.</li>
+        <li><strong>RMSNorm kernel:</strong> reads <code>residual</code> from HBM <em>again</em>, computes RMS, writes <code>normed</code> to HBM.</li>
+        <li><strong>FP8 Quant kernel:</strong> reads <code>normed</code> from HBM <em>a third time</em>, finds per-row <code>absmax</code>, writes <code>out_fp8</code> + <code>scale</code> to HBM.</li>
+      </ol>
+      <p>That is <strong>6 full HBM passes</strong> for a handful of additions and multiplications! By fusing all three into a single kernel where one thread block owns one token row (<code>row = blockIdx.x</code>), we read each element from HBM <strong>once</strong>, hold the row in Shared Memory (a 4096-dim float row is just 16 KB!), reduce <code>sum_sq</code> and <code>absmax</code> in registers via warp shuffles (<code>__shfl_xor_sync</code>), and write out the final BF16 residual + FP8 tensor in one shot.</p>
+
+      <pre><code><span class="cm">// Warp-level reduction in 5 register-only instructions (no Shared Memory needed!)</span>
+<span class="kw">__device__ __forceinline__</span> <span class="ty">float</span> warp_reduce_sum(<span class="ty">float</span> v) {
+  <span class="kw">#pragma unroll</span>
+  <span class="kw">for</span> (<span class="ty">int</span> offset = <span class="nu">16</span>; offset &gt; <span class="nu">0</span>; offset &gt;&gt;= <span class="nu">1</span>)
+    v += __shfl_xor_sync(<span class="nu">0xffffffff</span>, v, offset);
+  <span class="kw">return</span> v;
+}
+
+<span class="cm">// Mega-fused single pass: Residual Add + RMSNorm + Dynamic Per-Token FP8 Quant</span>
+<span class="cm">// 1. Vector-load residual[row] + delta[row] via uint4 -&gt; keep x in SMEM s_row[], accumulate sum_sq</span>
+<span class="cm">// 2. Warp/block reduce sum_sq -&gt; inv_rms = rsqrtf(sum_sq / D + eps)</span>
+<span class="cm">// 3. Multiply s_row[i] * inv_rms * weight[i], track row absmax via warp_reduce_max</span>
+<span class="cm">// 4. Quantize to __nv_fp8_e4m3 with scale = absmax / 448.0f -&gt; single coalesced write!</span></code></pre>
+
+      <h3>Three more high-value fusions used in our engine</h3>
+      <ul>
+        <li><strong>Fused Gate+Up + SwiGLU epilogue:</strong> Instead of writing a huge <code>[M, 2·FFN]</code> matrix to HBM and reading it back for <code>silu(gate) * up</code>, compute both halves in the GEMM epilogue and write only the halved <code>[M, FFN]</code> output!</li>
+        <li><strong>Fused LM-Head + Block-Argmax:</strong> With a 150,000+ vocabulary, writing <code>[M, 152064]</code> BF16 logits to HBM moves <strong>300 KB per token</strong>! Fusing Argmax directly inside the LM-head epilogue writes just <strong>4 bytes</strong> (the winning token ID) per block — eliminating 99.9% of logit HBM traffic.</li>
+        <li><strong>GPU-native Audio Frontend (LogFbank):</strong> Running framing, FFT, Mel filterbank, and log directly in one CUDA kernel takes <strong>0.09 ms</strong> for 30 seconds of audio — zero CPU↔GPU ping-pong.</li>
+      </ul>
+
+      <div class="lab" id="lab-fusion">
+        <div class="lab-head"><span class="lab-title"><span class="lab-badge">Lab 3</span> Interactive HBM Traffic Eliminator (Per Token, D = 4096, FFN = 12288, Vocab = 152k)</span></div>
+        <div class="controls">
+          <div class="btn-group" id="fus-toggles">
+            <button type="button" class="seg-btn active" data-k="norm">Fuse Add+RMSNorm+FP8</button>
+            <button type="button" class="seg-btn active" data-k="swiglu">Fuse Gate+Up+SwiGLU</button>
+            <button type="button" class="seg-btn active" data-k="argmax">Fuse LM-Head+Argmax</button>
+          </div>
+        </div>
+        <svg id="fus-svg" class="diagram" viewBox="0 0 680 120" role="img" aria-label="HBM traffic comparison before and after fusion"></svg>
+        <div class="stat-row">
+          <div class="stat"><span>Unfused HBM Traffic</span><b id="fus-base">—</b></div>
+          <div class="stat"><span>Fused HBM Traffic</span><b id="fus-now" class="good">—</b></div>
+          <div class="stat"><span>Traffic Saved</span><b id="fus-save" class="good">—</b></div>
+          <div class="stat"><span>Kernel Launches Cut</span><b id="fus-launches">—</b></div>
+        </div>
+      </div>
+
+      <div class="quiz" data-quiz="q3" data-answer="0">
+        <p class="quiz-q">Quick Check 3: Why does fusing Argmax into the LM-Head GEMM epilogue save so much latency during greedy decoding?</p>
+        <div class="quiz-opts">
+          <button type="button" class="quiz-opt" data-idx="0">It avoids writing and re-reading ~150k logits per token through HBM, reducing output traffic to a few bytes per block</button>
+          <button type="button" class="quiz-opt" data-idx="1">It skips multiplying the hidden state by the vocabulary weight matrix</button>
+          <button type="button" class="quiz-opt" data-idx="2">It allows Argmax to run on the CPU instead of the GPU</button>
+        </div>
+        <div class="quiz-fb" data-explain="You still compute every dot product in registers, but instead of dumping 152k BF16 logits to HBM and launching a second kernel to scan them, each block finds its local max in registers and writes just 1 (val, id) pair."></div>
+      </div>
+    </article>
+
+    <!-- ==================== LESSON 4 ==================== -->
+    <article class="lesson" id="l4" data-title="CUDA Graphs">
+      <p class="lesson-tag">Lesson 04 · Eliminating CPU Launch Tax</p>
+      <h2>Killing CPU Launch Overhead with CUDA Graphs</h2>
+      <p>Once your GPU kernels are fast, a sneaky new bottleneck appears: <strong>the CPU!</strong> Each kernel launch (<code>my_kernel&lt;&lt;&lt;...&gt;&gt;&gt;()</code>) costs roughly <strong>4–8 microseconds</strong> of CPU driver overhead. A 32-layer model executes ~300 kernels per decode token:</p>
+      <p style="text-align:center;font-weight:600;margin:10px 0"><code>300 kernels × 6 µs = 1.8 ms of pure CPU overhead</code> — even if the GPU took 0.0 ms!</p>
+      <p>Worse, if Python sits in the loop (dispatching PyTorch ops), launch overhead jumps to <strong>15–40 µs per op</strong>, causing visible "bubbles" of idle GPU time between every kernel on Nsight Systems traces.</p>
+      <h3>The Fix: Record once, replay in 5 µs</h3>
+      <p><strong>CUDA Graphs</strong> let you record an entire sequence of 300 kernel launches once into a compiled GPU execution graph, then launch the whole forward pass with a single <code>cudaGraphLaunch()</code> call.</p>
+      <pre><code><span class="cm">// Step 1: Capture once at startup (takes ~5 ms per bucket)</span>
+cudaGraph_t graph;
+cudaGraphExec_t exec;
+cudaStreamBeginCapture(stream, cudaStreamCaptureModeGlobal);
+run_32_layers_forward(fixed_scratch_ptrs, device_meta_ptr, B, stream);
+cudaStreamEndCapture(stream, &amp;graph);
+cudaGraphInstantiate(&amp;exec, graph, <span class="nu">0</span>);
+
+<span class="cm">// Step 2: Every decode step — update tiny device metadata, launch 300 kernels in ONE call!</span>
+cudaMemcpyAsync(d_meta, h_meta, <span class="kw">sizeof</span>(StepMeta), cudaMemcpyHostToDevice, stream);
+cudaGraphLaunch(exec, stream); <span class="cm">// ~5 microseconds total!</span></code></pre>
+      <div class="callout warn">
+        <strong>The Static-Address Gotcha (and how real engines solve it)</strong>
+        A captured CUDA Graph freezes every pointer, grid dimension, and scalar argument passed at capture time! You cannot pass a changing <code>int seq_len</code> by value or allocate a new buffer per step. Instead:
+        (1) <strong>Pre-allocate fixed scratch buffers</strong> so addresses never move;
+        (2) <strong>Pass dynamic per-step values (token IDs, KV cache positions, slot maps) inside a small GPU struct</strong> updated via one tiny <code>cudaMemcpyAsync</code> before <code>cudaGraphLaunch</code>;
+        (3) <strong>Bucket batch sizes</strong> (e.g., capture graphs for <code>B = 1, 2, 4, 8, 16, 32, 64, 128</code>) and pad any runtime batch up to the next bucket.
+      </div>
+
+      <div class="quiz" data-quiz="q4" data-answer="2">
+        <p class="quiz-q">Quick Check 4: Inside a captured CUDA Graph, how do you pass a token's changing KV-cache position <code>pos</code> to an attention kernel?</p>
+        <div class="quiz-opts">
+          <button type="button" class="quiz-opt" data-idx="0">Pass <code>int pos</code> directly as a kernel parameter by value</button>
+          <button type="button" class="quiz-opt" data-idx="1">Re-capture the CUDA Graph on every single decode token</button>
+          <button type="button" class="quiz-opt" data-idx="2">Store <code>pos</code> inside a fixed-address GPU metadata buffer and overwrite that buffer with <code>cudaMemcpyAsync</code> before <code>cudaGraphLaunch</code></button>
+        </div>
+        <div class="quiz-fb" data-explain="Captured kernel arguments are frozen at capture time, but the contents of GPU memory at a fixed pointer can change every step — so kernels read dynamic positions/IDs from a pre-allocated metadata struct."></div>
+      </div>
+    </article>
+
+    <!-- ==================== LESSON 5 ==================== -->
+    <article class="lesson" id="l5" data-title="Hopper TMA &amp; mbarrier">
+      <p class="lesson-tag">Lesson 05 · Hopper Asynchronous Hardware</p>
+      <h2>Hopper TMA (Tensor Memory Accelerator) &amp; the OOB 2.5× Trap</h2>
+      <p>In basic CUDA matrix multiplication, every thread helps copy tiles from Global Memory to Shared Memory: computing <code>row = blockIdx.y * BM + ty</code>, checking bounds <code>if (row &lt; M)</code>, loading registers, and storing to SMEM with padding to avoid bank conflicts. That burns registers and stalls warps.</p>
+      <p>NVIDIA Hopper (SM90) adds a dedicated hardware DMA engine called the <strong>Tensor Memory Accelerator (TMA)</strong>:</p>
+      <ul>
+        <li><strong>One thread rules them all:</strong> Only <em>one single thread</em> in the entire block issues <code>cp.async.bulk.tensor.2d</code>. The hardware reads a pre-built <code>CUtensorMap</code> descriptor (base address, shape, stride, swizzle mode) and streams an entire 2D tile (e.g., 64×128 bytes) directly from HBM to SMEM!</li>
+        <li><strong>Free 128-byte swizzling:</strong> TMA rearranges bytes on the fly as they land in SMEM so later Tensor Core reads have <strong>zero shared-memory bank conflicts</strong>.</li>
+        <li><strong>Hardware completion via <code>mbarrier</code>:</strong> Instead of blocking all threads with <code>__syncthreads()</code>, the producer thread tells an <code>mbarrier</code> how many bytes to expect (<code>expect_tx</code>). TMA automatically decrements the byte counter as data arrives; consumer warps simply wait on the barrier's parity bit (<code>phase = 0, 1, 0, 1...</code>).</li>
+      </ul>
+
+      <pre><code><span class="cm">// Producer warp (just 1 thread!) launches a 2D tile copy + tracks bytes on mbarrier</span>
+<span class="kw">if</span> (lane == <span class="nu">0</span>) {
+  tma_mbarrier_expect_tx(&amp;bar_full[stage], TILE_A_BYTES + TILE_B_BYTES);
+  tma_load_2d(sA[stage], &amp;tmap_A, k_coord, m_coord, &amp;bar_full[stage]);
+  tma_load_2d(sB[stage], &amp;tmap_B, k_coord, n_coord, &amp;bar_full[stage]);
+}
+<span class="cm">// Consumer warps wait ONLY on the stage they are about to multiply</span>
+tma_mbarrier_wait(&amp;bar_full[stage], phase);
+<span class="cm">// ... run Tensor Core WGMMA on sA[stage], sB[stage] while Producer prefetches stage+1!</span></code></pre>
+
+      <div class="callout warn">
+        <strong>Real Hopper Hardware Trap We Discovered: The TMA Out-of-Bounds (OOB) 2.5× Slowdown!</strong>
+        TMA automatically zero-fills any tile rows beyond the matrix height <code>M</code> in <code>CUtensorMap</code> — super convenient, right? <strong>Watch out!</strong> On H100, when a CTA issues TMA loads whose tile overhangs <code>M</code> (for example <code>M = 240</code> with tile height <code>BM = 128</code>, so the second row of tiles is 112 valid rows + 16 OOB rows), the TMA unit's OOB zero-fill path triggers a massive pipeline stall: kernels ran <strong>2.0× to 2.54× slower</strong> (e.g., 72.8 µs instead of 28.7 µs)!<br><br>
+        <strong>The 3-line fix:</strong> Pad input tensor allocations by <code>+256</code> extra rows, pass <code>M_padded = ceil(M / BM) * BM</code> to the <em>input</em> <code>tmap_X</code> (so TMA loads are 100% in-bounds!), and keep the <em>output</em> <code>tmap_D</code> clipped to the exact <code>M</code> so TMA Store never writes out of bounds!
+      </div>
+
+      <div class="quiz" data-quiz="q5" data-answer="1">
+        <p class="quiz-q">Quick Check 5: Why did rounding the input <code>CUtensorMap</code> height up to a multiple of <code>BM</code> (with padded allocation) speed up our Hopper GEMM by over 2× at M = 240?</p>
+        <div class="quiz-opts">
+          <button type="button" class="quiz-opt" data-idx="0">It doubled the clock frequency of the H100 Tensor Cores</button>
+          <button type="button" class="quiz-opt" data-idx="1">It kept every TMA 2D tile load strictly in-bounds, avoiding the slow hardware OOB zero-fill path</button>
+          <button type="button" class="quiz-opt" data-idx="2">It eliminated the need for shared memory completely</button>
+        </div>
+        <div class="quiz-fb" data-explain="TMA's hardware boundary clamping/zero-fill path is dramatically slower than clean in-bounds bulk copies. Padding the input buffer by 256 rows and setting input tmap height to ceil(M/BM)*BM removes all OOB stalls while keeping output tmap clipped to exact M."></div>
+      </div>
+    </article>
+
+    <!-- ==================== LESSON 6 ==================== -->
+    <article class="lesson" id="l6" data-title="WGMMA &amp; Weight-Stationary Tiles">
+      <p class="lesson-tag">Lesson 06 · Saturating Hopper Tensor Cores</p>
+      <h2>Warp-Group Tensor Cores (<code>wgmma</code>) &amp; the Orientation Secret</h2>
+      <p>On older GPUs (Ampere), a single warp (32 threads) executed small synchronous <code>mma</code> instructions like <code>16×8×32</code>. On Hopper, Tensor Cores scale up to a <strong>Warp-Group</strong> (4 consecutive warps = <strong>128 threads</strong>) issuing giant <strong>asynchronous</strong> instructions like <code>wgmma.mma_async.m64n256k32.f32.e4m3.e4m3</code>!</p>
+      <ul>
+        <li><strong>Reads directly from Shared Memory:</strong> Unlike Ampere where you had to load operands from SMEM into registers with <code>ldmatrix</code> first, Hopper <code>wgmma</code> reads matrix descriptors straight from SMEM — saving huge register pressure!</li>
+        <li><strong>Warp Specialization (Producer vs Consumer):</strong> Split a block into 1 Producer warpgroup (doing only TMA loads, minimal registers via <code>setmaxnreg.dec</code>) and 2 Consumer warpgroups (doing only non-draining <code>wgmma</code> math, boosted to 232 registers via <code>setmaxnreg.inc</code>). Data loading and Tensor Core math overlap 100%!</li>
+      </ul>
+
+      <h3>The Orientation Secret: Why <code>W · X<sup>T</sup></code> Beats <code>X · W<sup>T</sup></code></h3>
+      <p>In <code>wgmma</code>, operand <code>A</code> is fixed at height 64 per warpgroup (<code>m64</code>), while operand <code>B</code> can be wide (<code>n8..n256</code>). Most beginners map activations <code>X [M, K]</code> to <code>A</code> and weights <code>W [N, K]</code> to <code>B</code>. Look what happens when batch size <code>M = 64..256</code> and <code>N = 8192</code>:</p>
+      <ul>
+        <li><strong>Activation-stationary (<code>X · W<sup>T</sup></code>):</strong> If tile is <code>BM=128, BN=256</code>, each M-strip re-reads the entire huge weight matrix <code>W</code> from HBM! Worse, when <code>M = 64</code>, a 128-row tile wastes 50% of its math!</li>
+        <li><strong>Weight-stationary transposed (<code>W · X<sup>T</sup></code>):</strong> Put <code>W</code> on <code>A</code> (2 warpgroups = 128 weight rows) and <code>X</code> on <code>B</code> (<code>BN = 64, 96, 128, 160, 192, 256</code> matching <code>M</code>!). Now tiny <code>X</code> stays permanently resident in the 50 MB L2 cache, and the huge weight matrix <code>W</code> is read from HBM <strong>exactly once</strong>!</li>
+      </ul>
+
+      <div class="lab" id="lab-orient">
+        <div class="lab-head"><span class="lab-title"><span class="lab-badge">Lab 4</span> GEMM Tile Orientation &amp; Weight Re-Read Simulator (N = 12288, K = 4096, FP8)</span></div>
+        <div class="controls">
+          <label class="ctrl"><span>Batch tokens <b>M = <span id="or-m-val">192</span></b></span><input id="or-m" type="range" min="32" max="512" step="32" value="192"></label>
+          <div class="btn-group" id="or-mode">
+            <button type="button" class="seg-btn" data-mode="xwt">Naive X @ W^T (BM=128, BN=256)</button>
+            <button type="button" class="seg-btn active" data-mode="wxt">Weight-Stationary W @ X^T (exact M tile)</button>
+          </div>
+        </div>
+        <div class="stat-row">
+          <div class="stat"><span>Weight HBM Passes</span><b id="or-passes">—</b></div>
+          <div class="stat"><span>Total Weight Bytes Read</span><b id="or-wbytes">—</b></div>
+          <div class="stat"><span>Active CTAs (132 SMs)</span><b id="or-ctas">—</b></div>
+          <div class="stat"><span>Wasted Tile Compute</span><b id="or-waste">—</b></div>
+        </div>
+      </div>
+
+      <div class="callout tip">
+        <strong>Compiler Watch-Out: Avoid Register Spills on <code>float d[128]</code></strong>
+        A <code>m64n256k32</code> accumulator holds 128 FP32 floats per thread. If you index <code>d[i]</code> with a runtime loop variable, <code>ptxas</code> cannot map it to registers and spills all 512 bytes to slow local memory! Always use <code>#pragma unroll</code> and compile-time <code>constexpr</code> epilogue chunks, and verify zero spills with <code>nvcc -Xptxas -v</code> (check <code>0 bytes stack frame, 0 bytes spill stores</code>).
+      </div>
+
+      <div class="quiz" data-quiz="q6" data-answer="0">
+        <p class="quiz-q">Quick Check 6: At M = 192 and N = 12288, why does transposed weight-stationary <code>W @ X^T</code> outperform standard <code>X @ W^T</code> with 128×256 tiles?</p>
+        <div class="quiz-opts">
+          <button type="button" class="quiz-opt" data-idx="0">Small X stays cached in L2 while huge W is read from HBM only once, and every CTA fills 100% of its weight tile with zero wasted M rows</button>
+          <button type="button" class="quiz-opt" data-idx="1">Because H100 cannot transpose matrices in software</button>
+          <button type="button" class="quiz-opt" data-idx="2">Because <code>W @ X^T</code> requires twice as many HBM reads of W, which warms up the memory controller</button>
+        </div>
+        <div class="quiz-fb" data-explain="With standard 128×256 tiles at M = 192, you launch 2 M-tiles (reading all 50 MB of W twice!) and waste 64 of the 256 rows. Weight-stationary W@X^T matches B's width to 192, keeps tiny X in L2, and streams W just once."></div>
+      </div>
+    </article>
+
+    <!-- ==================== LESSON 7 ==================== -->
+    <article class="lesson" id="l7" data-title="4-Bit W4A8 &amp; lop3 Unpacking">
+      <p class="lesson-tag">Lesson 07 · Sub-Byte Bit-Hacking</p>
+      <h2>4-Bit Weights (<code>W4A8</code>) with Zero-LUT <code>lop3</code> Register Unpacking</h2>
+      <p>From Lesson 1, we know that at low batch sizes (<code>M ≤ 48</code>), H100 is strictly memory-bandwidth bound. Packing weights to <strong>4 bits</strong> cuts HBM weight traffic in half compared to FP8 — giving up to <strong>1.63× faster kernels than cuBLASLt FP8</strong>! The catch: H100 Tensor Cores do FP8 (<code>e4m3</code>), not native 4-bit. So we must unpack 4-bit weights into FP8 inside registers faster than HBM can deliver them.</p>
+      <h3>The Trick: Design the 4-bit Codebook to Match FP8 Bits Directly!</h3>
+      <p>An IEEE-like FP8 <code>E4M3</code> byte has layout <code>[S (1 bit) | Exp (4 bits) | Mant (3 bits)]</code>. Look what happens if we choose a symmetric 16-value codebook where every 4-bit code <code>[S | mag (3 bits)]</code> maps to:</p>
+      <p style="text-align:center;font-weight:600"><code>fp8_byte = (S &lt;&lt; 7) | 0x40 | (mag &lt;&lt; 2)</code></p>
+      <p>Look at the bits: <code>0x40</code> sets exponent bit 6, and <code>mag &lt;&lt; 2</code> fills the bottom of the exponent + top of the mantissa, producing the 16 smooth, symmetric non-zero values <code>{±2, ±3, ±4, ±6, ±8, ±12, ±16, ±24}</code> (pre-scaled by <code>0.25</code> in the group scale → <code>{±0.5, ±0.75, ±1, ±1.5, ±2, ±3, ±4, ±6}</code>) with <strong>zero wasted −0/+0 slot</strong>!</p>
+      <p>And because NVIDIA GPUs have the magical 3-input bitwise instruction <code>lop3.b32</code> (which computes <code>(a &amp; b) | c</code> in <strong>1 single cycle</strong> using truth table <code>0xEA</code>), we unpack <strong>8 weights at once</strong> from one 32-bit register into two 32-bit FP8 registers in just <strong>4 instructions</strong> — ZERO shared memory, ZERO lookup tables, ZERO byte shuffles:</p>
+
+      <pre><code><span class="cm">// Single-cycle (a &amp; b) | c using NVIDIA's 3-input LUT instruction (0xEA = (A &amp; B) | C)</span>
+<span class="kw">__device__ __forceinline__</span> <span class="ty">uint32_t</span> lop3_and_or(<span class="ty">uint32_t</span> a, <span class="ty">uint32_t</span> b, <span class="ty">uint32_t</span> c) {
+  <span class="ty">uint32_t</span> d;
+  <span class="kw">asm</span>(<span class="cm">"lop3.b32 %0, %1, %2, %3, 0xEA;"</span> : <span class="cm">"=r"</span>(d) : <span class="cm">"r"</span>(a), <span class="cm">"r"</span>(b), <span class="cm">"r"</span>(c));
+  <span class="kw">return</span> d;
+}
+
+<span class="cm">// Unpack 8 x 4-bit weights (packed in q32) into 8 x FP8 E4M3 bytes (lo, hi) in 4 ops!</span>
+<span class="kw">__device__ __forceinline__</span> <span class="ty">void</span> fp4x8_to_fp8x8(<span class="ty">uint32_t</span> q32, <span class="ty">uint32_t</span>&amp; lo, <span class="ty">uint32_t</span>&amp; hi) {
+  <span class="ty">uint32_t</span> t0 = lop3_and_or(q32,      <span class="nu">0x1C1C1C1Cu</span>, <span class="nu">0x40404040u</span>); <span class="cm">// mag bits for 4 even weights</span>
+  <span class="ty">uint32_t</span> t1 = lop3_and_or(q32 &gt;&gt; <span class="nu">3</span>, <span class="nu">0x1C1C1C1Cu</span>, <span class="nu">0x40404040u</span>); <span class="cm">// mag bits for 4 odd weights</span>
+  lo = lop3_and_or(q32 &lt;&lt; <span class="nu">6</span>, <span class="nu">0x80808080u</span>, t0);                   <span class="cm">// insert sign bits -&gt; 4 FP8 bytes</span>
+  hi = lop3_and_or(q32 &lt;&lt; <span class="nu">7</span>, <span class="nu">0x80808080u</span>, t1);                   <span class="cm">// insert sign bits -&gt; 4 FP8 bytes</span>
+}</code></pre>
+      <p>Then we feed <code>(lo, hi)</code> directly from registers into Hopper's register-operand Tensor Core instruction <code>wgmma.mma_async.m64n{8..64}k32</code> (RS mode: <code>A</code> from registers, <code>B</code> from SMEM)! Pairing this with <strong>Group-128 scales</strong> (one FP16 scale per 128 weights along <code>K</code>) keeps quantization error negligible while sustaining <strong>3.20 TB/s</strong> effective HBM bandwidth.</p>
+
+      <div class="lab" id="lab-lop3">
+        <div class="lab-head"><span class="lab-title"><span class="lab-badge">Lab 5</span> Live 4-Bit → FP8 E4M3 <code>lop3</code> Bit Unpacker</span></div>
+        <div class="controls">
+          <label class="ctrl"><span>Sign bit <b>S = <span id="l3-s-val">0 (+)</span></b></span>
+            <div class="btn-group" id="l3-sign">
+              <button type="button" class="seg-btn active" data-s="0">0 (+)</button>
+              <button type="button" class="seg-btn" data-s="1">1 (−)</button>
+            </div>
+          </label>
+          <label class="ctrl"><span>3-bit Magnitude <b>mag = <span id="l3-m-val">4</span></b></span><input id="l3-mag" type="range" min="0" max="7" value="4"></label>
+        </div>
+        <div class="bit-grid" id="l3-bits" aria-label="8 bits of resulting FP8 byte"></div>
+        <div class="stat-row">
+          <div class="stat"><span>4-bit Code</span><b id="l3-code">—</b></div>
+          <div class="stat"><span>FP8 Byte (hex)</span><b id="l3-hex">—</b></div>
+          <div class="stat"><span>Raw E4M3 Value</span><b id="l3-raw">—</b></div>
+          <div class="stat"><span>Scaled (×0.25)</span><b id="l3-scaled" class="good">—</b></div>
+        </div>
+      </div>
+
+      <div class="quiz" data-quiz="q7" data-answer="1">
+        <p class="quiz-q">Quick Check 7: Why do we switch from 4-bit W4A8 back to exact FP8 once batch size M grows above ~48–64?</p>
+        <div class="quiz-opts">
+          <button type="button" class="quiz-opt" data-idx="0">Because <code>lop3.b32</code> stops working when M &gt; 64</button>
+          <button type="button" class="quiz-opt" data-idx="1">At larger M the kernel transitions toward compute-bound, so extra register unpacking + per-group scaling overhead outweighs the HBM savings</button>
+          <button type="button" class="quiz-opt" data-idx="2">Because H100 has no FP8 Tensor Cores at small M</button>
+        </div>
+        <div class="quiz-fb" data-explain="Every optimization has a Roofline crossover! At M ≤ 48, HBM bytes dominate so 4-bit wins by up to 1.63×. Once M grows, compute and dequant/scale instructions become the bottleneck, so pure TMA+WGMMA FP8 takes over."></div>
+      </div>
+    </article>
+
+    <!-- ==================== LESSON 8 ==================== -->
+    <article class="lesson" id="l8" data-title="Chunked Linear Attention (WY)">
+      <p class="lesson-tag">Lesson 08 · Turning Serial Loops into Matrix Math</p>
+      <h2>Parallelizing Recurrences: Chunked WY Linear Attention on Tensor Cores</h2>
+      <p>Modern hybrid LLMs mix standard attention layers with fast linear-attention layers (like <strong>Gated DeltaNet</strong>, GDN) that maintain a fixed-size recurrent state matrix <code>S ∈ R<sup>128×128</sup></code> instead of a growing KV cache. During 1-token decoding, updating <code>S</code> is super fast. But during <strong>prefill</strong> (say <code>T = 512</code> tokens), a naive sequential loop runs step <code>t = 0, 1, ..., 511</code> one token at a time — leaving 99% of H100's Tensor Cores dark!</p>
+      <h3>Two breakthroughs that make prefill 10×+ faster</h3>
+      <ol>
+        <li><strong>Chunked WY representation (chunk size <code>C = 64</code>):</strong> Split the sequence into parallel 64-token chunks. Within each chunk, rewrite the 64 sequential rank-1 state updates as compact matrix multiplications (<code>64×128</code> × <code>128×64</code>) that run natively on Tensor Cores! Only the tiny inter-chunk state handoff stays sequential (8 steps instead of 512).</li>
+        <li><strong>Hierarchical 16×16 Block Inversion of <code>(I + L)<sup>−1</sup></code>:</strong> Solving the intra-chunk lower-triangular matrix <code>(I + L)<sup>−1</sup></code> naively requires a 64-step forward-substitution loop with <strong>126 <code>__syncthreads()</code> barriers</strong>. Instead, partition the <code>64×64</code> lower-triangular matrix into four <code>16×16</code> diagonal blocks and six off-diagonal <code>16×16</code> blocks:
+          <ul>
+            <li>4 warps invert the 4 diagonal <code>16×16</code> blocks <em>simultaneously inside registers</em> (<strong>0 block barriers!</strong>).</li>
+            <li>Then solve the 6 off-diagonal blocks using <strong>10 WMMA Tensor Core multiplies</strong> and just <strong>3 block barriers total</strong>!</li>
+          </ul>
+        </li>
+      </ol>
+      <svg class="diagram" viewBox="0 0 680 132" role="img" aria-label="Hierarchical 16x16 block triangular inversion diagram">
+        <rect x="10" y="10" width="215" height="112" rx="10" fill="var(--surface-2)" stroke="var(--line)"/>
+        <text x="24" y="32" font-size="12" font-weight="700" fill="var(--bad)">Naive 64-step serial solve</text>
+        <text x="24" y="54" font-size="11.5" fill="var(--muted)">for t = 0..63: solve row t</text>
+        <text x="24" y="74" font-size="11.5" fill="var(--muted)">• 126 × __syncthreads()</text>
+        <text x="24" y="92" font-size="11.5" fill="var(--muted)">• Scalar FMA only</text>
+        <text x="24" y="110" font-size="11.5" fill="var(--bad)">• Tensor Cores: 0% utilized</text>
+
+        <text x="246" y="72" font-size="22" font-weight="700" fill="var(--accent)">→</text>
+
+        <rect x="275" y="10" width="395" height="112" rx="10" fill="var(--accent-soft)" stroke="var(--accent)"/>
+        <text x="290" y="32" font-size="12" font-weight="700" fill="var(--accent-ink)">Block-16×16 Hierarchical Inversion (4 Warps + WMMA)</text>
+        <g transform="translate(292,42)">
+          <rect x="0" y="0" width="16" height="16" fill="#12695f"/><rect x="18" y="18" width="16" height="16" fill="#12695f"/>
+          <rect x="36" y="36" width="16" height="16" fill="#12695f"/><rect x="54" y="54" width="16" height="16" fill="#12695f"/>
+          <rect x="0" y="18" width="16" height="16" fill="#3fb8a7" opacity=".55"/><rect x="0" y="36" width="16" height="16" fill="#3fb8a7" opacity=".55"/>
+          <rect x="18" y="36" width="16" height="16" fill="#3fb8a7" opacity=".55"/><rect x="0" y="54" width="16" height="16" fill="#3fb8a7" opacity=".55"/>
+          <rect x="18" y="54" width="16" height="16" fill="#3fb8a7" opacity=".55"/><rect x="36" y="54" width="16" height="16" fill="#3fb8a7" opacity=".55"/>
+        </g>
+        <text x="380" y="56" font-size="11.5" fill="var(--ink)">1. 4 dark 16×16 diag blocks: 4 warps in parallel (0 barriers)</text>
+        <text x="380" y="76" font-size="11.5" fill="var(--ink)">2. 6 teal off-diag blocks: 10 WMMA Tensor Core ops</text>
+        <text x="380" y="96" font-size="11.5" font-weight="700" fill="var(--good)">3. Total: 3 barriers instead of 126 + fused gated RMSNorm!</text>
+      </svg>
+
+      <div class="quiz" data-quiz="q8" data-answer="2">
+        <p class="quiz-q">Quick Check 8: What is the core benefit of chunking a recurrent linear-attention layer into C = 64 blocks during prefill?</p>
+        <div class="quiz-opts">
+          <button type="button" class="quiz-opt" data-idx="0">It changes the mathematical output to approximate attention</button>
+          <button type="button" class="quiz-opt" data-idx="1">It removes the need for a recurrent state matrix</button>
+          <button type="button" class="quiz-opt" data-idx="2">It converts T sequential token updates into parallel matrix multiplications that utilize Tensor Cores, producing the exact same math</button>
+        </div>
+        <div class="quiz-fb" data-explain="Chunked WY reformulation is mathematically exact: it reorganizes serial rank-1 updates into 64×64 and 64×128 matrix products so Tensor Cores run at high utilization."></div>
+      </div>
+    </article>
+
+    <!-- ==================== LESSON 9 ==================== -->
+    <article class="lesson" id="l9" data-title="Speculative Decoding &amp; Precision">
+      <p class="lesson-tag">Lesson 09 · Algorithmic + Precision Leverage</p>
+      <h2>Speculative Decoding (MTP) &amp; Mixed-Precision Accuracy Discipline</h2>
+      <p>Back to Lesson 1's Roofline insight: at <code>M = 1</code> token, loading all model weights from HBM takes almost the <em>exact same time</em> as verifying <code>M = 5</code> tokens! That means 4 extra tokens in the same forward pass are practically <strong>free</strong>.</p>
+      <h3>How Multi-Token Prediction (MTP-4) Works</h3>
+      <ol>
+        <li>A tiny lightweight draft head (1 layer instead of 32) guesses the next <strong>4 draft tokens</strong> quickly (inside a single captured CUDA Graph!).</li>
+        <li>The full 32-layer main model evaluates all <strong>5 tokens in parallel</strong> in one forward pass (1 confirmed + 4 drafts).</li>
+        <li>We compare the main model's greedy output at each position against each draft token, accept the matching prefix (plus 1 bonus token!), and roll back KV/recurrent state cleanly on mismatch.</li>
+      </ol>
+      <p>At 1 stream, each main-model pass emits <strong>3.0 to 3.8 tokens</strong> — a ~2× real latency win with <strong>mathematically identical greedy output</strong>! And under heavy concurrency (e.g., 64 streams, where <code>64 × 5 = 320</code> tokens pushes you past the Roofline ridge point into compute-bound land), an adaptive scheduler automatically disables drafting (<code>K = 1</code>) so you never waste FLOPs.</p>
+
+      <div class="callout tip">
+        <strong>Mixed-Precision Discipline: Always Ablate Accuracy!</strong>
+        Low precision is only a win if it preserves model quality. In multimodal / speech-LLM models, front-end acoustic encoders are often far more sensitive to FP8 quantization noise than the large language decoder. In our real ablation across 9,776 words, running the 12-layer audio encoder in FP8 added <code>+0.13%</code> word error rate, while keeping the audio encoder in pure <strong>BF16</strong> and running the 32-layer decoder in <strong>FP8 + Group-128 W4A8</strong> matched baseline accuracy to <code>0.00%</code> at under 3% speed cost. Never guess — bisect precision layer group by layer group!
+      </div>
+
+      <div class="quiz" data-quiz="q9" data-answer="0">
+        <p class="quiz-q">Quick Check 9: Why should speculative decoding (drafting 4 tokens) be turned OFF when batch size is already very large (e.g., 64–128 streams)?</p>
+        <div class="quiz-opts">
+          <button type="button" class="quiz-opt" data-idx="0">Because <code>B × 5</code> tokens pushes the GPU from memory-bound into compute-bound, where rejected draft tokens waste real Tensor Core time</button>
+          <button type="button" class="quiz-opt" data-idx="1">Because speculative decoding produces wrong greedy text at large batch sizes</button>
+          <button type="button" class="quiz-opt" data-idx="2">Because CUDA cannot run more than 32 streams with speculative decoding</button>
+        </div>
+        <div class="quiz-fb" data-explain="Speculative decoding is 'free' ONLY while verification stays on the flat memory-bound side of the Roofline. Once B×5 crosses into compute-bound, every rejected draft token costs real compute latency, so switching to K=1 maximizes throughput."></div>
+      </div>
+    </article>
+
+    <!-- ==================== LESSON 10 ==================== -->
+    <article class="lesson" id="l10" data-title="Zero-Dependency Binary &amp; Fast Loading">
+      <p class="lesson-tag">Lesson 10 · Systems Engineering for Production</p>
+      <h2>Shipping a 1.4 MB Zero-Dependency Binary &amp; OOM-Free Weight Loading</h2>
+      <p>Fast kernels are only half of real-world GPU performance. In Kubernetes autoscaling, <strong>container pull time + startup time + weight load time</strong> determine how fast new GPU pods absorb traffic spikes.</p>
+      <table class="tbl">
+        <thead><tr><th>Engineering Choice</th><th>What It Removes</th><th>Production Impact</th></tr></thead>
+        <tbody>
+          <tr><td><strong>100% Custom SM90a GEMMs</strong></td><td><code>libcublasLt.so.12</code> (~500 MB gzip) + 5.9 s startup plan search</td><td>Engine binary shrinks to <strong>1.41 MB gzip</strong>; zero warmup heuristic search</td></tr>
+          <tr><td><strong>Static C++ runtime + Distroless</strong></td><td>Python, PyTorch, shell, package managers, <code>libstdc++</code></td><td>Full container shrinks from multi-GB to <strong>~33 MB compressed</strong>; warm start in <strong>~4 s</strong></td></tr>
+          <tr><td><strong>16-thread parallel <code>pread</code></strong></td><td>Single-threaded <code>mmap</code> page-fault serialization on cold disk</td><td>Reads 21 GB weights at full disk speed with just a <strong>16 MB</strong> heap buffer</td></tr>
+          <tr><td><strong>cgroup v2 <code>memory.max</code> aware loader</strong></td><td>Linux page-cache buildup causing container OOMKills</td><td>Streams 1 tensor at a time + <code>POSIX_FADV_DONTNEED</code> when RAM limit is tight (boots cleanly even in an 8 GiB pod!)</td></tr>
+        </tbody>
+      </table>
+      <pre><code><span class="cm">// Prevent container OOMKill when loading a 21 GB model inside an 8 GiB RAM pod:</span>
+<span class="cm">// 1. Read /sys/fs/cgroup/memory.max -&gt; if tight (&lt; file_size + 6 GiB), enable streaming mode</span>
+<span class="cm">// 2. Read one tensor via pread() into a small reusable pinned host buffer -&gt; cudaMemcpyAsync()</span>
+<span class="cm">// 3. Immediately release Linux OS page cache for the bytes we just copied to VRAM:</span>
+posix_fadvise(fd, tensor_offset, tensor_bytes, POSIX_FADV_DONTNEED);</code></pre>
+      <div class="callout tip">
+        <strong>Your Mental Checklist for Any Future CUDA Optimization</strong>
+        1. Measure Roofline first (memory-bound vs compute-bound) →
+        2. Vectorize loads (<code>uint4</code>) &amp; protect L2 (<code>ld.global.cs</code>) →
+        3. Fuse adjacent ops to eliminate HBM round-trips →
+        4. Capture CUDA Graphs to kill CPU launch bubbles →
+        5. On Hopper, pair TMA (with padded in-bounds descriptors!) + warp-specialized weight-stationary <code>wgmma</code> →
+        6. Use 4-bit <code>lop3</code> + speculative decoding when memory-bound, and verify accuracy by ablation!
+      </div>
+
+      <div class="quiz" data-quiz="q10" data-answer="1">
+        <p class="quiz-q">Quick Check 10: Why can loading a 21 GB model file into 94 GB of GPU VRAM still OOMKill a Kubernetes pod with an 8 GiB host RAM limit?</p>
+        <div class="quiz-opts">
+          <button type="button" class="quiz-opt" data-idx="0">Because GPU VRAM counts toward the CPU cgroup memory limit</button>
+          <button type="button" class="quiz-opt" data-idx="1">Because Linux caches file reads in the OS page cache, which IS charged to the container's cgroup RAM limit unless evicted via <code>POSIX_FADV_DONTNEED</code></button>
+          <button type="button" class="quiz-opt" data-idx="2">Because <code>cudaMemcpy</code> allocates a permanent copy in host RAM</button>
+        </div>
+        <div class="quiz-fb" data-explain="In Linux cgroup v2, file page cache counts toward container memory usage! Streaming tensors with small buffers and calling posix_fadvise(..., POSIX_FADV_DONTNEED) after GPU copy keeps pod RAM around ~300 MiB."></div>
+      </div>
+    </article>
+
+    <footer class="course-foot">
+      <span>From Basic CUDA to Hopper Peak · Interactive GPU Optimization Tutorial</span>
+      <a href="/">← Back to Liu Wei’s learning collection</a>
+    </footer>
+  </main>
+</div>
+
+<script>
+(function(){
+  // Theme toggle
+  const root = document.documentElement;
+  const themeBtn = document.getElementById('theme-toggle');
+  const saved = localStorage.getItem('cuda-course-theme');
+  if (saved) root.dataset.theme = saved;
+  function syncThemeBtn(){ themeBtn.textContent = root.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode'; }
+  syncThemeBtn();
+  themeBtn.addEventListener('click', () => {
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    localStorage.setItem('cuda-course-theme', root.dataset.theme);
+    syncThemeBtn();
+  });
+
+  // Mobile curriculum drawer
+  const curBtn = document.getElementById('curriculum-toggle');
+  const railBody = document.getElementById('rail-body');
+  if (window.innerWidth <= 960) railBody.classList.add('collapsed');
+  curBtn.addEventListener('click', () => {
+    const collapsed = railBody.classList.toggle('collapsed');
+    curBtn.setAttribute('aria-expanded', String(!collapsed));
+    curBtn.textContent = collapsed ? 'Show lessons' : 'Hide lessons';
+  });
+
+  // Build lesson rail
+  const lessons = Array.from(document.querySelectorAll('.lesson'));
+  const railList = document.getElementById('rail-list');
+  const railMap = new Map();
+  lessons.forEach((el, idx) => {
+    const a = document.createElement('a');
+    a.className = 'rail-item';
+    a.href = '#' + el.id;
+    a.innerHTML = '<span class="rail-num">' + (idx + 1) + '</span><span>' + el.dataset.title + '</span>';
+    railList.appendChild(a);
+    railMap.set(el.id, a);
+  });
+
+  // Active lesson highlight via IntersectionObserver
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        railMap.forEach(a => a.classList.remove('active'));
+        const link = railMap.get(e.target.id);
+        if (link) link.classList.add('active');
+      }
+    });
+  }, { rootMargin: '-20% 0px -65% 0px' });
+  lessons.forEach(l => io.observe(l));
+  if (lessons[0]) railMap.get(lessons[0].id).classList.add('active');
+
+  // Knowledge checks + progress tracker
+  const solved = new Set();
+  const progText = document.getElementById('rail-progress-text');
+  const progBar = document.getElementById('rail-progress-bar');
+  function updateProgress(){
+    progText.textContent = solved.size + ' of ' + lessons.length + ' checks mastered';
+    progBar.style.width = (solved.size / lessons.length * 100) + '%';
+  }
+  document.querySelectorAll('.quiz').forEach(q => {
+    const ans = Number(q.dataset.answer);
+    const fb = q.querySelector('.quiz-fb');
+    const explain = fb.dataset.explain;
+    const lessonId = q.closest('.lesson').id;
+    q.querySelectorAll('.quiz-opt').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.idx);
+        q.querySelectorAll('.quiz-opt').forEach(b => b.classList.remove('correct','wrong'));
+        if (idx === ans) {
+          btn.classList.add('correct');
+          fb.innerHTML = '<strong style="color:var(--good)">Correct!</strong> ' + explain;
+          solved.add(q.dataset.quiz);
+          const link = railMap.get(lessonId);
+          if (link) link.classList.add('done');
+          updateProgress();
+        } else {
+          btn.classList.add('wrong');
+          fb.innerHTML = '<strong style="color:var(--bad)">Not quite — try again.</strong> Hint: re-check the bottleneck in this lesson.';
+        }
+      });
+    });
+  });
+
+  // ==================== LAB 1: H100 Roofline ====================
+  let rfBpw = 1, rfPeak = 1979;
+  const rfM = document.getElementById('rf-m');
+  const rfK = document.getElementById('rf-k');
+  function renderRoofline(){
+    const M = Number(rfM.value), NK = Number(rfK.value);
+    document.getElementById('rf-m-val').textContent = M;
+    document.getElementById('rf-k-val').textContent = NK;
+    const bw = 3.9; // TB/s
+    const flops = 2 * M * NK * NK;
+    const wBytes = NK * NK * rfBpw;
+    const actBytes = M * NK * (rfBpw === 2 ? 2 : 1) + M * NK * 2;
+    const totalBytes = wBytes + actBytes;
+    const ai = flops / totalBytes;
+    const ridge = rfPeak / bw;
+    const achieved = Math.min(rfPeak, ai * bw);
+    const timeUs = (flops / (achieved * 1e12)) * 1e6;
+    const isMem = ai < ridge;
+
+    document.getElementById('rf-ai').textContent = ai.toFixed(1) + ' FLOPs/B';
+    const regEl = document.getElementById('rf-regime');
+    regEl.textContent = isMem ? 'Memory-Bound' : 'Compute-Bound';
+    regEl.className = isMem ? 'warn' : 'good';
+    document.getElementById('rf-bytes').textContent = (wBytes / 1e6).toFixed(1) + ' MB';
+    document.getElementById('rf-time').textContent = timeUs.toFixed(1) + ' µs';
+
+    // Log-log SVG plot: AI in [1, 4096], Perf in [2, 2500]
+    const xOf = v => 56 + (Math.log2(Math.max(1, Math.min(4096, v))) / 12) * 590;
+    const yOf = v => 152 - (Math.log2(Math.max(2, Math.min(2500, v)) / 2) / Math.log2(1250)) * 130;
+    const xR = xOf(ridge), yP = yOf(rfPeak);
+    const xPt = xOf(ai), yPt = yOf(achieved);
+    document.getElementById('rf-svg').innerHTML =
+      '<line x1="56" y1="152" x2="650" y2="152" stroke="var(--line)"/>' +
+      '<line x1="56" y1="18" x2="56" y2="152" stroke="var(--line)"/>' +
+      '<polyline points="' + xOf(1).toFixed(1) + ',' + yOf(1*bw).toFixed(1) + ' ' + xR.toFixed(1) + ',' + yP.toFixed(1) + ' 646,' + yP.toFixed(1) + '" fill="none" stroke="var(--accent)" stroke-width="3"/>' +
+      '<line x1="' + xR.toFixed(1) + '" y1="' + yP.toFixed(1) + '" x2="' + xR.toFixed(1) + '" y2="152" stroke="var(--line)" stroke-dasharray="4 3"/>' +
+      '<text x="' + (xR + 6).toFixed(1) + '" y="' + (yP + 16).toFixed(1) + '" font-size="11" fill="var(--muted)">Ridge: ' + Math.round(ridge) + ' FLOPs/B (' + rfPeak + ' TFLOPS)</text>' +
+      '<line x1="' + xPt.toFixed(1) + '" y1="' + yPt.toFixed(1) + '" x2="' + xPt.toFixed(1) + '" y2="152" stroke="' + (isMem ? '#b45309' : '#15803d') + '" stroke-dasharray="3 2"/>' +
+      '<circle cx="' + xPt.toFixed(1) + '" cy="' + yPt.toFixed(1) + '" r="6.5" fill="' + (isMem ? '#b45309' : '#15803d') + '" stroke="#fff" stroke-width="2"/>' +
+      '<text x="' + Math.min(545, xPt + 10).toFixed(1) + '" y="' + Math.max(30, yPt - 8).toFixed(1) + '" font-size="11.5" font-weight="700" fill="var(--ink)">' + achieved.toFixed(0) + ' TFLOPS</text>' +
+      '<text x="56" y="170" font-size="10.5" fill="var(--muted)">1</text>' +
+      '<text x="' + xOf(16).toFixed(1) + '" y="170" font-size="10.5" fill="var(--muted)" text-anchor="middle">16</text>' +
+      '<text x="' + xOf(128).toFixed(1) + '" y="170" font-size="10.5" fill="var(--muted)" text-anchor="middle">128</text>' +
+      '<text x="' + xOf(1024).toFixed(1) + '" y="170" font-size="10.5" fill="var(--muted)" text-anchor="middle">1024</text>' +
+      '<text x="355" y="182" font-size="11" fill="var(--muted)" text-anchor="middle">Arithmetic Intensity (FLOPs / Byte, log scale)</text>' +
+      '<text x="12" y="90" font-size="10.5" fill="var(--muted)" transform="rotate(-90 12 90)" text-anchor="middle">TFLOPS</text>';
+  }
+  rfM.addEventListener('input', renderRoofline);
+  rfK.addEventListener('input', renderRoofline);
+  document.getElementById('rf-prec').querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      document.getElementById('rf-prec').querySelectorAll('button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      rfBpw = Number(b.dataset.bpw); rfPeak = Number(b.dataset.peak);
+      renderRoofline();
+    });
+  });
+  renderRoofline();
+
+  // ==================== LAB 2: Coalescing ====================
+  function renderCoal(mode){
+    const svg = document.getElementById('coal-svg');
+    let useful, sectors, eff, ins, bars = '';
+    if (mode === 'strided') {
+      useful = '128 B'; sectors = '32 sectors (1,024 B)'; eff = '12.5%'; ins = '4 instrs';
+      for (let i = 0; i < 16; i++) {
+        const x = 14 + i * 41;
+        bars += '<rect x="' + x + '" y="36" width="36" height="24" rx="4" fill="var(--bad-soft)" stroke="var(--bad)"/>' +
+                '<rect x="' + x + '" y="36" width="5" height="24" rx="2" fill="var(--bad)"/>' +
+                '<text x="' + (x+18) + '" y="52" font-size="9.5" text-anchor="middle" fill="var(--ink)">T' + i + '</text>';
+      }
+      bars += '<text x="14" y="24" font-size="11.5" font-weight="600" fill="var(--bad)">Each thread pulls a separate 32 B sector (only 4 B useful per 32 B fetched! First 16 threads shown)</text>' +
+              '<text x="14" y="84" font-size="11.5" fill="var(--muted)">87.5% of precious HBM3 bus bandwidth is thrown away on unused neighbors.</text>';
+    } else if (mode === 'coal') {
+      useful = '128 B'; sectors = '4 sectors (128 B)'; eff = '100%'; ins = '4 instrs';
+      for (let s = 0; s < 4; s++) {
+        const x = 14 + s * 164;
+        bars += '<rect x="' + x + '" y="36" width="154" height="28" rx="5" fill="var(--accent-soft)" stroke="var(--accent)"/>' +
+                '<text x="' + (x+77) + '" y="54" font-size="11" font-weight="600" text-anchor="middle" fill="var(--accent-ink)">Sector ' + s + ': T' + (s*8) + '..T' + (s*8+7) + ' (32 B)</text>';
+      }
+      bars += '<text x="14" y="24" font-size="11.5" font-weight="600" fill="var(--accent-ink)">All 32 threads pack cleanly into 4 contiguous 32 B sectors (1 × 128 B cache line)</text>' +
+              '<text x="14" y="86" font-size="11.5" fill="var(--muted)">100% bus utilization, but still needs 4 separate load instructions to move 512 B.</text>';
+    } else {
+      useful = '512 B'; sectors = '16 sectors (512 B)'; eff = '100%'; ins = '1 instr!';
+      for (let c = 0; c < 4; c++) {
+        const x = 14 + c * 164;
+        bars += '<rect x="' + x + '" y="34" width="154" height="32" rx="5" fill="var(--good-soft)" stroke="var(--good)"/>' +
+                '<text x="' + (x+77) + '" y="49" font-size="11" font-weight="700" text-anchor="middle" fill="var(--good)">Cache Line ' + c + ' (128 B)</text>' +
+                '<text x="' + (x+77) + '" y="61" font-size="9.5" text-anchor="middle" fill="var(--ink)">T' + (c*8) + '..T' + (c*8+7) + ' × 16 B</text>';
+      }
+      bars += '<text x="14" y="24" font-size="11.5" font-weight="600" fill="var(--good)">1 single uint4 instruction moves 512 B across 4 full 128 B cache lines!</text>' +
+              '<text x="14" y="88" font-size="11.5" fill="var(--muted)">4× fewer instructions issued, peak memory-level parallelism, and clean L2 streaming with ld.global.cs.</text>';
+    }
+    svg.innerHTML = bars;
+    document.getElementById('coal-useful').textContent = useful;
+    document.getElementById('coal-sectors').textContent = sectors;
+    const effEl = document.getElementById('coal-eff');
+    effEl.textContent = eff; effEl.className = mode === 'strided' ? 'warn' : 'good';
+    document.getElementById('coal-ins').textContent = ins;
+  }
+  document.getElementById('coal-mode').querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      document.getElementById('coal-mode').querySelectorAll('button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      renderCoal(b.dataset.mode);
+    });
+  });
+  renderCoal('strided');
+
+  // ==================== LAB 3: Fusion Traffic ====================
+  const fusState = { norm: true, swiglu: true, argmax: true };
+  function renderFusion(){
+    // Per token (KB):
+    // 64 norm blocks (32 layers x 2): unfused Add(3*8KB)+RMS(2*8KB)+Quant(12KB)=52KB/block*64? Keep single-layer+head concrete:
+    // Show 1 Transformer layer + 1 LM Head per token:
+    // Norm block (x2 per layer): unfused 2*(24+16+12)=104 KB -> fused 2*(24+4)=56 KB (saves 48 KB)
+    // SwiGLU (FFN=12288): unfused write 2*12288*2B (48KB) + read 48KB + write 24KB = 120 KB -> fused write 24 KB (saves 96 KB)
+    // LM Head (152064): unfused write 304 KB + read 304 KB = 608 KB -> fused write ~1 KB (saves 607 KB)
+    const base = 104 + 120 + 608; // 832 KB
+    const now = (fusState.norm ? 56 : 104) + (fusState.swiglu ? 24 : 120) + (fusState.argmax ? 1 : 608);
+    const savedPct = Math.round((1 - now / base) * 100);
+    const launchesCut = (fusState.norm ? 4 : 0) + (fusState.swiglu ? 1 : 0) + (fusState.argmax ? 1 : 0);
+
+    document.getElementById('fus-base').textContent = base + ' KB / tok';
+    document.getElementById('fus-now').textContent = now + ' KB / tok';
+    document.getElementById('fus-save').textContent = '−' + savedPct + '% (' + (base - now) + ' KB)';
+    document.getElementById('fus-launches').textContent = '−' + launchesCut + ' kernels';
+
+    const wBase = 520, wNow = Math.max(8, Math.round((now / base) * wBase));
+    document.getElementById('fus-svg').innerHTML =
+      '<text x="10" y="28" font-size="12" font-weight="600" fill="var(--muted)">Unfused</text>' +
+      '<rect x="92" y="14" width="' + wBase + '" height="24" rx="5" fill="#9aa8b4"/>' +
+      '<text x="' + (98 + wBase) + '" y="30" font-size="12" font-weight="600" fill="var(--ink)">' + base + ' KB</text>' +
+      '<text x="10" y="74" font-size="12" font-weight="600" fill="var(--accent-ink)">Fused</text>' +
+      '<rect x="92" y="60" width="' + wNow + '" height="24" rx="5" fill="var(--accent)"/>' +
+      '<text x="' + (98 + wNow) + '" y="76" font-size="12" font-weight="700" fill="var(--good)">' + now + ' KB (−' + savedPct + '%)</text>' +
+      '<text x="10" y="108" font-size="11" fill="var(--muted)">Measured on 1 layer (2× Add+RMSNorm+Quant, SwiGLU) + LM-Head Argmax per token.</text>';
+  }
+  document.getElementById('fus-toggles').querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      const k = b.dataset.k;
+      fusState[k] = !fusState[k];
+      b.classList.toggle('active', fusState[k]);
+      renderFusion();
+    });
+  });
+  renderFusion();
+
+  // ==================== LAB 4: GEMM Orientation ====================
+  let orMode = 'wxt';
+  const orM = document.getElementById('or-m');
+  function renderOrient(){
+    const M = Number(orM.value);
+    document.getElementById('or-m-val').textContent = M;
+    const N = 12288, K = 4096, wMB = (N * K) / 1e6; // 50.3 MB
+    let passes, ctas, waste;
+    if (orMode === 'xwt') {
+      const mTiles = Math.ceil(M / 128);
+      const nTiles = Math.ceil(N / 256);
+      passes = mTiles;
+      ctas = mTiles * nTiles;
+      waste = Math.round((1 - M / (mTiles * 128)) * 100);
+    } else {
+      const bn = M <= 256 ? Math.ceil(M / 32) * 32 : 256;
+      const mTiles = Math.ceil(M / bn);
+      const nTiles = Math.ceil(N / 128);
+      passes = mTiles;
+      ctas = mTiles * nTiles;
+      waste = Math.round((1 - M / (mTiles * bn)) * 100);
+    }
+    const pEl = document.getElementById('or-passes');
+    pEl.textContent = passes + '×'; pEl.className = passes === 1 ? 'good' : 'warn';
+    document.getElementById('or-wbytes').textContent = (passes * wMB).toFixed(1) + ' MB';
+    document.getElementById('or-ctas').textContent = ctas + ' CTAs';
+    const wEl = document.getElementById('or-waste');
+    wEl.textContent = waste + '%'; wEl.className = waste === 0 ? 'good' : 'warn';
+  }
+  orM.addEventListener('input', renderOrient);
+  document.getElementById('or-mode').querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      document.getElementById('or-mode').querySelectorAll('button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      orMode = b.dataset.mode;
+      renderOrient();
+    });
+  });
+  renderOrient();
+
+  // ==================== LAB 5: 4-bit -> FP8 lop3 Unpacker ====================
+  let l3Sign = 0;
+  const l3Mag = document.getElementById('l3-mag');
+  function decodeE4M3(byte){
+    const s = (byte >> 7) & 1;
+    const e = (byte >> 3) & 0xF;
+    const m = byte & 0x7;
+    const val = Math.pow(2, e - 7) * (1 + m / 8);
+    return s ? -val : val;
+  }
+  function renderLop3(){
+    const mag = Number(l3Mag.value);
+    document.getElementById('l3-m-val').textContent = mag;
+    document.getElementById('l3-s-val').textContent = l3Sign ? '1 (−)' : '0 (+)';
+    const fp8 = (l3Sign << 7) | 0x40 | (mag << 2);
+    const raw = decodeE4M3(fp8);
+    const scaled = raw * 0.25;
+    const labels = ['S','E3','E2','E1','E0','M2','M1','M0'];
+    const classes = ['sign','exp','exp','exp','exp','man','man','man'];
+    let html = '';
+    for (let b = 7; b >= 0; b--) {
+      const bit = (fp8 >> b) & 1;
+      const idx = 7 - b;
+      html += '<div class="bit-cell ' + classes[idx] + '"><b>' + bit + '</b><small>' + labels[idx] + '</small></div>';
+    }
+    document.getElementById('l3-bits').innerHTML = html;
+    document.getElementById('l3-code').textContent = '0b' + ((l3Sign << 3) | mag).toString(2).padStart(4, '0') + ' (' + ((l3Sign << 3) | mag) + ')';
+    document.getElementById('l3-hex').textContent = '0x' + fp8.toString(16).toUpperCase().padStart(2, '0');
+    document.getElementById('l3-raw').textContent = (raw > 0 ? '+' : '') + raw;
+    document.getElementById('l3-scaled').textContent = (scaled > 0 ? '+' : '') + scaled;
+  }
+  l3Mag.addEventListener('input', renderLop3);
+  document.getElementById('l3-sign').querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      document.getElementById('l3-sign').querySelectorAll('button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      l3Sign = Number(b.dataset.s);
+      renderLop3();
+    });
+  });
+  renderLop3();
+})();
+</script>
+</body>
+</html>
