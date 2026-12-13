@@ -1,0 +1,1153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="写给普通开发者的流式语音识别（Streaming ASR）工程入门教程：不用懂深度学习公式，9 节课 + 5 个交互实验讲透前缀续写、三层锁词、Delta-PCM 增量通道、高并发调度、近端点转正与线上避坑。">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>从零实现低延迟流式语音识别 — 工程实战教程 | Liu Wei</title>
+<style>
+:root{
+  --bg:#f4f5f1;--surface:#ffffff;--surface-2:#f8f9f6;--ink:#202b39;--muted:#5b6b69;
+  --line:#dce4e3;--accent:#12695f;--accent-soft:#e4f2ef;--accent-ink:#0c4d45;
+  --warn:#b45309;--warn-soft:#fef3c7;--good:#15803d;--good-soft:#dcfce7;
+  --bad:#b91c1c;--bad-soft:#fee2e2;--blue:#1d4ed8;--blue-soft:#dbeafe;
+  --code-bg:#161e29;--code-ink:#e6edf3;
+  --shadow:0 2px 12px rgba(32,43,57,.05);
+}
+[data-theme="dark"]{
+  --bg:#0f1419;--surface:#161d24;--surface-2:#1c252e;--ink:#e6edf3;--muted:#9aa8b4;
+  --line:#283440;--accent:#3fb8a7;--accent-soft:#14322e;--accent-ink:#7de0d2;
+  --warn:#f59e0b;--warn-soft:#33240d;--good:#4ade80;--good-soft:#122b1c;
+  --bad:#f87171;--bad-soft:#331515;--blue:#60a5fa;--blue-soft:#172554;
+  --code-bg:#0b1016;--code-ink:#e6edf3;
+  --shadow:0 2px 16px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{
+  margin:0;background:var(--bg);color:var(--ink);overflow-x:clip;
+  font:15.5px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","SF Pro Text","Segoe UI","Microsoft YaHei",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;padding-bottom:env(safe-area-inset-bottom);
+}
+a{color:var(--accent);text-underline-offset:3px}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+.site-header{
+  position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:10px max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));
+  padding-top:max(10px,env(safe-area-inset-top));
+  background:var(--surface);border-bottom:1px solid var(--line);
+}
+.site-brand{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--ink);font-weight:600;font-size:15px;min-width:0}
+.brand-symbol{flex:0 0 28px;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;background:var(--accent);color:#fff;font-size:15px}
+.site-trail{color:var(--muted);font-weight:400;font-size:13px;border-left:1px solid var(--line);padding-left:10px;white-space:nowrap}
+.site-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.site-actions a,.site-actions button{
+  font:inherit;font-size:13px;min-height:36px;padding:6px 11px;border-radius:8px;
+  border:1px solid var(--line);background:var(--surface-2);color:var(--ink);text-decoration:none;cursor:pointer;
+  display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;-webkit-tap-highlight-color:transparent;
+}
+.site-actions a:hover,.site-actions button:hover{border-color:var(--accent);color:var(--accent)}
+
+.course-shell{display:grid;grid-template-columns:280px minmax(0,1fr);max-width:1280px;margin:0 auto;align-items:start}
+.course-rail{position:sticky;top:57px;height:calc(100vh - 57px);overflow-y:auto;padding:24px 18px 28px;border-right:1px solid var(--line);background:var(--surface)}
+.rail-mobile-head{display:none}
+.rail-kicker{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 6px}
+.rail-title{font-family:Georgia,"PingFang SC","Microsoft YaHei",serif;font-weight:600;font-size:21px;line-height:1.3;margin:0 0 6px}
+.rail-subtitle{font-size:13px;color:var(--muted);margin:0 0 16px}
+.rail-progress{margin:0 0 16px;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.rail-track{height:6px;border-radius:999px;background:var(--line);margin-top:8px;overflow:hidden}
+.rail-track i{display:block;height:100%;width:0%;background:var(--accent);transition:width .25s ease}
+.rail-list{display:flex;flex-direction:column;gap:4px}
+.rail-item{display:flex;align-items:center;gap:9px;min-height:40px;padding:8px 10px;border-radius:8px;text-decoration:none;color:var(--ink);font-size:13.5px;line-height:1.35;border:1px solid transparent;-webkit-tap-highlight-color:transparent}
+.rail-item:hover{background:var(--surface-2)}
+.rail-item.active{background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.rail-num{flex:0 0 24px;height:24px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
+.rail-item.done .rail-num{background:var(--good-soft);color:var(--good);border-color:var(--good)}
+.rail-item.active .rail-num{background:var(--accent);color:#fff;border-color:var(--accent)}
+.rail-footer{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);line-height:1.6}
+
+.course-main{min-width:0;padding:34px clamp(16px,4vw,52px) 64px;max-width:920px}
+.hero{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:clamp(20px,4vw,38px);box-shadow:var(--shadow);margin-bottom:24px}
+.hero-kicker{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin:0 0 8px}
+.hero h1{font-family:Georgia,"PingFang SC","Microsoft YaHei",serif;font-weight:700;font-size:clamp(25px,5.4vw,38px);line-height:1.25;margin:0 0 12px}
+.hero p{margin:0 0 14px;color:var(--muted);font-size:15px}
+.hero-pills{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.pill{font-size:12px;padding:5px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.prereq{margin-top:16px;padding:12px 14px;border-radius:10px;background:var(--surface-2);border-left:4px solid var(--accent);font-size:13.8px;color:var(--ink)}
+
+.lesson{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:clamp(18px,3.5vw,34px);box-shadow:var(--shadow);margin-bottom:24px;scroll-margin-top:112px}
+.lesson-tag{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);margin:0 0 6px}
+.lesson h2{font-family:Georgia,"PingFang SC","Microsoft YaHei",serif;font-weight:700;font-size:clamp(20px,4.6vw,27px);line-height:1.3;margin:0 0 12px}
+.lesson h3{font-size:16px;font-weight:700;margin:20px 0 8px;color:var(--ink)}
+.lesson p{margin:0 0 12px}
+.lesson ul,.lesson ol{margin:8px 0 14px;padding-left:20px}
+.lesson li{margin:0 0 7px}
+
+.callout{padding:13px 15px;border-radius:10px;margin:14px 0;font-size:14px;border:1px solid var(--line);background:var(--surface-2)}
+.callout.tip{background:var(--accent-soft);border-color:var(--accent)}
+.callout.warn{background:var(--warn-soft);border-color:var(--warn)}
+.callout.bad{background:var(--bad-soft);border-color:var(--bad)}
+.callout strong{display:block;margin-bottom:4px;color:var(--ink)}
+
+code{
+  font-family:"SF Mono","Cascadia Code",Consolas,ui-monospace,Menlo,monospace;
+  font-size:12.5px;background:var(--surface-2);border:1px solid var(--line);
+  padding:1px 5px;border-radius:4px;overflow-wrap:anywhere;
+}
+pre{
+  max-width:100%;margin:12px 0 16px;padding:13px 14px;border-radius:10px;
+  background:var(--code-bg);color:var(--code-ink);overflow-x:auto;-webkit-overflow-scrolling:touch;
+  font:12.5px/1.58 "SF Mono","Cascadia Code",Consolas,ui-monospace,Menlo,monospace;
+  border:1px solid #263242;
+}
+pre code{background:none;border:0;padding:0;color:inherit;font-size:inherit;overflow-wrap:normal;white-space:pre}
+.cm{color:#7ee787}.kw{color:#ff7b72}.ty{color:#79c0ff}.nu{color:#ffa657}.st{color:#a5d6ff}
+
+.compare{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin:14px 0}
+.compare > div{min-width:0;border:1px solid var(--line);border-radius:10px;padding:12px 13px;background:var(--surface-2)}
+.compare .lbl{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;margin:0 0 6px}
+.compare .lbl.bad{color:var(--bad)}.compare .lbl.good{color:var(--good)}
+
+.lab{min-width:0;margin:18px 0;padding:15px 15px;border-radius:12px;border:1.5px solid var(--accent);background:var(--surface-2)}
+.lab-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.lab-title{font-size:14px;font-weight:700;color:var(--accent-ink);display:flex;align-items:center;gap:8px;line-height:1.35}
+.lab-badge{flex:0 0 auto;font-size:11px;padding:2px 8px;border-radius:999px;background:var(--accent);color:#fff;text-transform:uppercase;letter-spacing:.05em}
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;margin:8px 0 12px}
+.ctrl{flex:1 1 160px;display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+.ctrl b{color:var(--ink)}
+.ctrl input[type="range"]{
+  -webkit-appearance:none;appearance:none;width:100%;height:32px;background:transparent;margin:0;cursor:pointer;touch-action:pan-y;
+}
+.ctrl input[type="range"]::-webkit-slider-runnable-track{height:6px;border-radius:999px;background:var(--line)}
+.ctrl input[type="range"]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:24px;height:24px;border-radius:50%;background:var(--accent);
+  border:3px solid var(--surface);box-shadow:0 1px 5px rgba(0,0,0,.25);margin-top:-9px;
+}
+.ctrl input[type="range"]::-moz-range-track{height:6px;border-radius:999px;background:var(--line)}
+.ctrl input[type="range"]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:var(--accent);border:3px solid var(--surface)}
+.btn-group{display:flex;gap:7px;flex-wrap:wrap}
+.seg-btn{
+  font:inherit;font-size:13px;min-height:40px;padding:7px 12px;border-radius:8px;
+  border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+}
+.seg-btn.active{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+.stat-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:9px;margin-top:10px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:9px 11px;min-width:0}
+.stat span{display:block;font-size:11.5px;color:var(--muted);line-height:1.3}
+.stat b{display:block;font-size:16px;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:2px}
+.stat b.good{color:var(--good)}.stat b.warn{color:var(--warn)}.stat b.bad{color:var(--bad)}
+
+.bar-stack{display:flex;flex-direction:column;gap:10px;margin:10px 0 6px}
+.bar-row{display:flex;flex-direction:column;gap:4px}
+.bar-head{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;gap:8px}
+.bar-track{height:22px;border-radius:7px;background:var(--surface);border:1px solid var(--line);overflow:hidden}
+.bar-fill{height:100%;border-radius:6px;transition:width .25s ease}
+.bar-fill.base{background:#8c9aa6}
+.bar-fill.fused{background:var(--accent)}
+.bar-fill.warn{background:var(--warn)}
+.bar-fill.bad{background:var(--bad)}
+
+.tok-strip{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;padding:12px;border-radius:10px;background:var(--surface);border:1px solid var(--line);min-height:54px;align-items:center}
+.tok{display:inline-flex;flex-direction:column;align-items:center;padding:5px 8px;border-radius:7px;font-size:13px;font-weight:600;border:1px solid var(--line);line-height:1.2}
+.tok small{font-size:10px;font-weight:400;opacity:.8;margin-top:2px}
+.tok.hdr{background:var(--blue-soft);border-color:var(--blue);color:var(--ink)}
+.tok.lock{background:var(--good-soft);border-color:var(--good);color:var(--ink)}
+.tok.hold{background:var(--warn-soft);border-color:var(--warn);color:var(--ink)}
+.tok.draft{background:var(--surface-2);border-color:var(--line);color:var(--muted)}
+.tok.bad{background:var(--bad-soft);border-color:var(--bad);color:var(--ink);text-decoration:line-through}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--muted);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;vertical-align:-1px;margin-right:4px}
+
+.step-cards{display:grid;gap:10px;margin:12px 0}
+.step-card{padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2)}
+.step-card b{color:var(--accent-ink)}
+
+.tbl-wrap{width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;margin:12px 0 16px;border:1px solid var(--line);border-radius:10px}
+.tbl{width:100%;min-width:500px;border-collapse:collapse;font-size:13.5px;margin:0}
+.tbl th,.tbl td{padding:9px 11px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl th{background:var(--surface-2);font-weight:600;color:var(--muted);font-size:12.5px}
+
+.quiz{margin-top:20px;padding:14px 15px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line)}
+.quiz-q{font-weight:600;font-size:14px;margin:0 0 10px;line-height:1.5}
+.quiz-opts{display:grid;gap:8px}
+.quiz-opt{
+  text-align:left;font:inherit;font-size:13.5px;line-height:1.45;min-height:44px;padding:10px 12px;
+  border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer;
+  transition:border-color .15s;-webkit-tap-highlight-color:transparent;
+}
+.quiz-opt:hover{border-color:var(--accent)}
+.quiz-opt.correct{background:var(--good-soft);border-color:var(--good);color:var(--ink);font-weight:600}
+.quiz-opt.wrong{background:var(--bad-soft);border-color:var(--bad);color:var(--ink)}
+.quiz-fb{margin-top:9px;font-size:13px;line-height:1.55;min-height:18px;color:var(--muted)}
+
+.lesson-nav{display:flex;justify-content:space-between;gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.lesson-nav a{
+  font-size:13px;font-weight:600;min-height:42px;padding:8px 13px;border-radius:9px;
+  border:1px solid var(--line);background:var(--surface-2);color:var(--ink);text-decoration:none;
+  display:inline-flex;align-items:center;gap:6px;-webkit-tap-highlight-color:transparent;
+}
+.lesson-nav a.next{margin-left:auto;background:var(--accent);border-color:var(--accent);color:#fff}
+
+svg.diagram{display:block;width:100%;height:auto;margin:10px 0}
+svg.diagram text{font-family:-apple-system,"PingFang SC","Segoe UI",Roboto,sans-serif}
+
+.course-foot{margin-top:20px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+
+@media(max-width:960px){
+  .course-shell{grid-template-columns:minmax(0,1fr)}
+  .course-rail{
+    position:sticky;top:57px;z-index:20;height:auto;max-height:72vh;overflow-y:auto;
+    border-right:0;border-bottom:1px solid var(--line);padding:10px max(14px,env(safe-area-inset-right)) 10px max(14px,env(safe-area-inset-left));
+  }
+  .rail-mobile-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .rail-mobile-meta{font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rail-mobile-head button{
+    flex:0 0 auto;font:inherit;font-size:13px;font-weight:600;min-height:38px;padding:6px 12px;
+    border-radius:8px;border:1px solid var(--accent);background:var(--accent-soft);color:var(--accent-ink);cursor:pointer;
+  }
+  .rail-body{margin-top:12px}
+  .rail-body.collapsed{display:none}
+  .rail-title,.rail-subtitle,.rail-kicker{display:none}
+  .compare{grid-template-columns:minmax(0,1fr)}
+  .site-trail{display:none}
+  .course-main{padding:16px max(14px,env(safe-area-inset-right)) 48px max(14px,env(safe-area-inset-left))}
+}
+@media(max-width:520px){
+  .site-header{padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top))}
+  .course-rail{top:53px}
+  .lesson{scroll-margin-top:116px;border-radius:14px;padding:16px 14px}
+  .hero{border-radius:14px;padding:18px 15px}
+  .stat-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .btn-group{width:100%}
+  .seg-btn{flex:1 1 auto;text-align:center}
+  pre{font-size:11.8px;padding:11px 12px}
+}
+@media(max-width:400px){
+  .site-actions .save-link{display:none}
+}
+</style>
+</head>
+<body>
+<header class="site-header">
+  <a class="site-brand" href="/"><span class="brand-symbol" aria-hidden="true">🎙</span><span>Liu Wei</span><span class="site-trail">The learning collection</span></a>
+  <div class="site-actions">
+    <a href="/">Home ↗</a>
+    <a class="save-link" href="streaming-asr-tutorial.html" download>保存 HTML ↓</a>
+    <button id="theme-toggle" type="button">深色</button>
+  </div>
+</header>
+
+<div class="course-shell">
+  <aside class="course-rail" aria-label="课程目录">
+    <div class="rail-mobile-head">
+      <span class="rail-mobile-meta" id="rail-mobile-meta">1/9 · 为什么流式很难 · 0/9 ✓</span>
+      <button id="curriculum-toggle" type="button" aria-expanded="false">目录 ▾</button>
+    </div>
+    <div class="rail-body" id="rail-body">
+      <p class="rail-kicker">工程实战课</p>
+      <h2 class="rail-title">从零实现低延迟<br>流式语音识别</h2>
+      <p class="rail-subtitle">零公式，纯系统工程视角，手把手拆解。</p>
+      <div class="rail-progress">
+        <span id="rail-progress-text">已完成 0 / 9 题自测</span>
+        <div class="rail-track"><i id="rail-progress-bar"></i></div>
+      </div>
+      <nav class="rail-list" id="rail-list" aria-label="课程列表"></nav>
+      <div class="rail-footer">每节 4 步结构：<br>痛点 → 直觉模型 → 工程实现 → 随堂自测</div>
+    </div>
+  </aside>
+
+  <main class="course-main">
+    <section class="hero">
+      <p class="hero-kicker">交互式工程教程 · Speech LLM Streaming ASR</p>
+      <h1>怎么把一个“离线语音大模型”，改造成百路并发的实时流式字幕？</h1>
+      <p>很多研发同学一听“语音大模型流式推理”，就觉得得懂 Transformer 矩阵求导、注意力机制。其实恰恰相反：<strong>把离线语音模型变成毫秒级流式服务，90% 是经典的系统工程问题</strong>——状态机、前缀续写、增量协议、优先级调度、背压和边界保护。</p>
+      <div class="hero-pills">
+        <span class="pill">9 节渐进课程</span>
+        <span class="pill">5 个手机交互实验</span>
+        <span class="pill">9 道随堂自测</span>
+        <span class="pill">零 ML 数学前提</span>
+      </div>
+      <div class="prereq"><strong>阅读前提：</strong>你只需要写过普通后端或服务端代码（知道 TCP/Unix Socket、队列、并发锁、p99 延迟就行）。把语音大模型当成一个<strong>带两个参数的黑盒函数</strong>来理解，就能一路看懂全部设计！</div>
+    </section>
+
+    <!-- ==================== LESSON 1 ==================== -->
+    <article class="lesson" id="l1" data-title="为什么流式不能直接切段">
+      <p class="lesson-tag">第 01 课 · 核心直觉</p>
+      <h2>为什么“流式识别”不是把音频每 2 秒切一刀就行？</h2>
+      <p>先把语音大模型彻底抽象成一个普通函数，忘掉神经网络细节：</p>
+<pre><code><span class="cm">// 把语音大模型当成黑盒函数：</span>
+<span class="cm">// 输入：一段音频 pcm（最多 30 秒）+ 可选的“强制开头” prefix_tokens</span>
+<span class="cm">// 输出：这段音频对应的文字 token 序列</span>
+<span class="ty">TokenIDs</span> <span class="kw">infer</span>(<span class="ty">int16[]</span> pcm, <span class="ty">TokenIDs</span> prefix_tokens);</code></pre>
+
+      <p>作为后端开发，你只需要记住这个黑盒的<strong>两个物理脾气</strong>：</p>
+      <ul>
+        <li><strong>阶段 1 · Prefill（读题目，并行，快）</strong>：GPU 一次性把整段音频和 <code>prefix_tokens</code> 全部看一遍。哪怕 30 秒音频，GPU 也能并行扫完（大约 15–30 ms）。</li>
+        <li><strong>阶段 2 · Decode（写答案，串行，贵）</strong>：模型一次只能吐 <strong>1 个 token</strong>（大约半个到 1 个英文词，或 1 个汉字），必须吐完第 1 个才能算第 2 个。每吐 1 个词都要把十几 GB 模型权重从显存读一遍——<strong>需要新吐的词越多，耗时就越长！</strong></li>
+      </ul>
+
+      <div class="compare">
+        <div>
+          <p class="lbl bad">❌ 朴素方案 A：等说完再识别（离线）</p>
+          <p>用户说了 25 秒、一共 70 个词。说完话才调 <code>infer(25s, [])</code>：说话期间屏幕一片空白，说完还得串行吐 70 个词，干等 <strong>300–600 ms</strong>！</p>
+        </div>
+        <div>
+          <p class="lbl bad">❌ 朴素方案 B：每 2 秒硬切一段</p>
+          <p>每 2 秒一刀切开独立识别：单词 <code>"inter- / national"</code> 被腰斩、前文语境全丢，识别错误率（WER）会惨烈暴涨。</p>
+        </div>
+      </div>
+
+      <div class="callout tip">
+        <strong>真正好用的流式 ASR 要同时满足 3 件事</strong>
+        1. <strong>边说边出字</strong>：开口 ~0.7 秒内屏幕就出实时字幕（称为 <strong>IR / Partial</strong>），且字幕尽量少闪烁、不乱改。<br>
+        2. <strong>说完秒出终稿</strong>：用户一停顿，<strong>30–150 ms 内</strong>给出最终结果（称为 <strong>Final TTF</strong>，Time-To-Final）。<br>
+        3. <strong>不掉准确率、能扛高并发</strong>：不硬切音频，单张 GPU 同时服务上百甚至数百路实时通话。
+      </div>
+
+      <div class="quiz" data-quiz="q1" data-answer="1">
+        <p class="quiz-q">自测 01：一段 25 秒的语音，在语音大模型里最拖慢“说完后出终稿（Final TTF）”的通常是哪件事？</p>
+        <div class="quiz-opts">
+          <button class="quiz-opt" data-idx="0">A. 把 25 秒音频从麦克风传到网卡太慢</button>
+          <button class="quiz-opt" data-idx="1">B. Decode 阶段必须一个接一个串行吐出全部 70 个新 token</button>
+          <button class="quiz-opt" data-idx="2">C. 音频太长导致无法放进内存</button>
+        </div>
+        <div class="quiz-fb" data-explain="正确！Prefill 看完音频是高度并行的，而 Decode 是串行逐 token 生成；所以流式优化的头号目标，就是把 Final 时需要新生成的 token 数量压到只剩句尾的 3–6 个！"></div>
+      </div>
+      <div class="lesson-nav"><a class="next" href="#l2">下一课：全局架构 →</a></div>
+    </article>
+
+    <!-- ==================== LESSON 2 ==================== -->
+    <article class="lesson" id="l2" data-title="全局架构：听觉与大脑解耦">
+      <p class="lesson-tag">第 02 课 · 系统蓝图</p>
+      <h2>全局架构：把“音频会话”和“GPU 推理”彻底拆开</h2>
+      <p>如果把连接管理、静音检测、流式状态机全塞进 GPU 推理进程里（尤其是 Python 进程），很快就会踩进锁竞争、GC 卡顿、协议耦合的泥潭。更干净的做法是<strong>职责极度清晰的四层流水线</strong>：</p>
+
+      <svg class="diagram" viewBox="0 0 640 245" role="img" aria-label="流式语音识别四层架构图">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)"/>
+          </marker>
+        </defs>
+        <rect x="10" y="20" width="130" height="82" rx="10" fill="var(--surface-2)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="75" y="47" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">1. 音频输入</text>
+        <text x="75" y="67" text-anchor="middle" font-size="11.5" fill="var(--muted)">16kHz PCM 流</text>
+        <text x="75" y="84" text-anchor="middle" font-size="11.5" fill="var(--muted)">每 20~100ms 一帧</text>
+
+        <line x1="140" y1="61" x2="168" y2="61" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr)"/>
+
+        <rect x="172" y="20" width="130" height="82" rx="10" fill="var(--surface-2)" stroke="var(--line)" stroke-width="1.5"/>
+        <text x="237" y="47" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">2. VAD 切句</text>
+        <text x="237" y="67" text-anchor="middle" font-size="11.5" fill="var(--muted)">检测人声起止</text>
+        <text x="237" y="84" text-anchor="middle" font-size="11.5" fill="var(--muted)">最长 30s 强制断句</text>
+
+        <line x1="302" y1="61" x2="330" y2="61" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr)"/>
+
+        <rect x="334" y="14" width="144" height="94" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/>
+        <text x="406" y="40" text-anchor="middle" font-size="13" font-weight="700" fill="var(--accent-ink)">3. 流式编排层</text>
+        <text x="406" y="59" text-anchor="middle" font-size="11" fill="var(--ink)">每路前缀状态机</text>
+        <text x="406" y="75" text-anchor="middle" font-size="11" fill="var(--ink)">IR 节流 + 并发闸门</text>
+        <text x="406" y="91" text-anchor="middle" font-size="11" fill="var(--ink)">近端点转正 + 质检</text>
+
+        <line x1="478" y1="61" x2="506" y2="61" stroke="var(--accent)" stroke-width="2" marker-end="url(#arr)"/>
+
+        <rect x="510" y="14" width="120" height="94" rx="10" fill="var(--surface-2)" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="570" y="40" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">4. GPU 引擎</text>
+        <text x="570" y="59" text-anchor="middle" font-size="11" fill="var(--muted)">Final &gt; IR 双队列</text>
+        <text x="570" y="75" text-anchor="middle" font-size="11" fill="var(--muted)">增量 PCM 缓存</text>
+        <text x="570" y="91" text-anchor="middle" font-size="11" fill="var(--muted)">连续批处理 + MTP</text>
+
+        <rect x="172" y="136" width="458" height="92" rx="10" fill="var(--surface-2)" stroke="var(--line)" stroke-dasharray="5 3"/>
+        <text x="190" y="160" font-size="12.5" font-weight="700" fill="var(--accent-ink)">两条并发信号路（同一句话内）：</text>
+        <text x="190" y="182" font-size="12" fill="var(--ink)">• 说话中 → VAD 每隔几百 ms 发快照 → 编排层发 <tspan font-weight="700" fill="var(--accent-ink)">IR 请求</tspan> → 返回实时字幕 &amp; 锁前缀</text>
+        <text x="190" y="203" font-size="12" fill="var(--ink)">• 说完话 → VAD 发句末事件 → 编排层立刻 <tspan font-weight="700" fill="var(--bad)">Abort 旧 IR</tspan> + 发 <tspan font-weight="700" fill="var(--good)">Final 请求</tspan> → 秒出终稿</text>
+        <text x="190" y="221" font-size="11.5" fill="var(--muted)">（编排层与 GPU 引擎通过本地 Unix Socket 极简二进制协议通信，零 HTTP/JSON 音频开销）</text>
+      </svg>
+
+      <h3>用餐厅打个比方，一眼记住分工</h3>
+      <ul>
+        <li><strong>VAD（静音切句）</strong>像“断句员”：把长达 1 小时的会议音频，按停顿切成一段段 2~30 秒的自然句子。</li>
+        <li><strong>流式编排层（Go/C++）</strong>像“大堂领班”：管理几百桌客人（会话），记录每桌已经上到哪道菜（已锁定的前缀）、决定什么时候催后厨出预览（IR）、谁买单了优先上最后一道菜（Final）。</li>
+        <li><strong>GPU 推理引擎（vLLM 或纯 C++/CUDA）</strong>像“后厨大厨”：根本不管业务状态机，只管按优先级把 <code>(audio, prefix_tokens)</code> 打包成大 batch 猛炒！</li>
+      </ul>
+
+      <div class="callout">
+        <strong>解耦带来的超级红利：推理内核可无缝热替换！</strong>
+        只要编排层和推理引擎之间约定好一套简单的二进制接口（<code>INFER / ABORT / CLOSE_SEG</code>），底层的 GPU 引擎今天可以是 Python vLLM，明天就能一键换成纯 C++/CUDA 引擎——上面所有锁词、防闪烁、调度逻辑一行都不用重写！
+      </div>
+
+      <div class="quiz" data-quiz="q2" data-answer="2">
+        <p class="quiz-q">自测 02：为什么要把“流式前缀状态机 / IR 节流”放在编排层，而不是写死在 GPU 模型代码里？</p>
+        <div class="quiz-opts">
+          <button class="quiz-opt" data-idx="0">A. 因为 GPU 进程不能申请内存</button>
+          <button class="quiz-opt" data-idx="1">B. 因为 VAD 只能用 Go 写</button>
+          <button class="quiz-opt" data-idx="2">C. 解耦会话逻辑与 GPU 计算：编排层轻量高并发，底层推理引擎可随时替换升级</button>
+        </div>
+        <div class="quiz-fb" data-explain="完全正确！把状态机和调度收在编排层后，GPU 后端保持无状态（只留极轻的音频增量缓冲），从 Python 引擎切到纯 C++/CUDA 引擎几乎零改造。"></div>
+      </div>
+      <div class="lesson-nav"><a href="#l1">← 上一课</a><a class="next" href="#l3">下一课：前缀续写 →</a></div>
+    </article>
+
+    <!-- ==================== LESSON 3 ==================== -->
+    <article class="lesson" id="l3" data-title="灵魂核心：前缀续写">
+      <p class="lesson-tag">第 03 课 · 核心原理</p>
+      <h2>灵魂核心：前缀续写（Prefix Continuation）</h2>
+      <p>现在揭开<strong>“30 秒长句子为什么说完只要 ~20–35 ms 就能出终稿”</strong>的谜底。</p>
+      <p>想一下你听别人说话的场景：当对方说到第 28 秒时，他前面第 1~26 秒说过的话，其实<strong>早就听清、不可能再变了</strong>。离线模型的愚蠢之处在于：等到第 30 秒说完，它把前面 26 秒已经听清的 60 个词<strong>全部推倒重新一个字一个字写一遍</strong>。</p>
+      <p><strong>前缀续写（Prefix Continuation）</strong>做的事简单到令人拍案叫绝：</p>
+      <ol>
+        <li>说话过程中（第 1s、2s、3s…28s），我们不断拿当前累积音频跑 IR；每当开头一部分词彻底稳定，就把它们的 <code>token_ids</code> 存进 <code>committedTokens</code>。</li>
+        <li>后续每次 IR 和最后的 <strong>Final</strong>，把整段音频 + <code>committedTokens</code> 一起塞给模型，告诉它：<em>“开头这 58 个词我已经定稿了，你直接顺着第 59 个词往下写！”</em></li>
+        <li>于是第 30 秒 Final 到达时，模型只做一次并行 Prefill，然后<strong>只需串行吐出句尾最后的 4–6 个 token</strong> 就结束！</li>
+      </ol>
+
+      <div class="lab" id="lab-prefix">
+        <div class="lab-head">
+          <div class="lab-title"><span class="lab-badge">交互实验 1</span> 前缀续写如何把 Final 延迟打掉 85%</div>
+        </div>
+        <div class="controls">
+          <label class="ctrl">句子长度：<b id="lp-sec-v">24 秒</b>
+            <input id="lp-sec" type="range" min="3" max="30" step="1" value="24">
+          </label>
+          <label class="ctrl">已锁定前缀比例：<b id="lp-pct-v">88%</b>
+            <input id="lp-pct" type="range" min="0" max="95" step="5" value="88">
+          </label>
+        </div>
+        <div class="btn-group" id="lp-eng">
+          <button type="button" class="seg-btn active" data-pref="0.9" data-tok="5.2" data-base="10">通用 vLLM + MTP 引擎</button>
+          <button type="button" class="seg-btn" data-pref="0.45" data-tok="2.2" data-base="5">纯 C++/CUDA + MTP 引擎</button>
+        </div>
+        <div class="bar-stack">
+          <div class="bar-row">
+            <div class="bar-head"><span>离线重头生成（无前缀）</span><b id="lp-off-ms">0 ms</b></div>
+            <div class="bar-track"><div class="bar-fill base" id="lp-off-bar" style="width:100%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-head"><span>流式前缀续写（Final TTF）</span><b id="lp-on-ms" style="color:var(--accent-ink)">0 ms</b></div>
+            <div class="bar-track"><div class="bar-fill fused" id="lp-on-bar" style="width:20%"></div></div>
+          </div>
+        </div>
+        <div class="stat-row">
+          <div class="stat"><span>整句总词数（约）</span><b id="lp-tot">0 tok</b></div>
+          <div class="stat"><span>Final 仅需新生成</span><b id="lp-gen" class="good">0 tok</b></div>
+          <div class="stat"><span>Final 延迟降低</span><b id="lp-save" class="good">0%</b></div>
+          <div class="stat"><span>150 ms SLA</span><b id="lp-sla" class="good">达标</b></div>
+        </div>
+      </div>
+
+      <div class="callout warn">
+        <strong>新手必踩暗坑：一定要锁 <code>token_ids</code>（整数数组），千万别锁文本再重新 tokenize！</strong>
+        大模型切词（BPE）是有边界效应的：字符串 <code>"New"</code> + <code>" York"</code> 重新拼接 tokenize，有时会和原来生成的 token 序列差 1 个空格 token，导致模型续写时突然多吐一个重复词或吞掉空格！<br>
+        <strong>铁律：</strong>IR 直接返回整数 <code>token_ids</code>，编排层原样存下整数切片，下次请求直接传 <code>prefix_token_ids</code> 给引擎（Zero Re-tokenization），彻底消灭 BPE 边界漂移。
+      </div>
+
+      <div class="quiz" data-quiz="q3" data-answer="0">
+        <p class="quiz-q">自测 03：为什么编排层应该缓存并回传 <code>token_ids</code> 整数数组，而不是回传已识别的中文/英文字符串？</p>
+        <div class="quiz-opts">
+          <button class="quiz-opt" data-idx="0">A. 避免重新 tokenize 产生 BPE 边界漂移（如吞空格、重复词），还能省 CPU</button>
+          <button class="quiz-opt" data-idx="1">B. 因为模型根本不支持中文字符串输入</button>
+          <button class="quiz-opt" data-idx="2">C. 因为整数数组比 UTF-8 字符串更难调试</button>
+        </div>
+        <div class="quiz-fb" data-explain="精准！直接复用模型原生的 token_ids 既做到零重分词开销，又保证了续写边界 100% 和模型训练分布一致。"></div>
+      </div>
+      <div class="lesson-nav"><a href="#l2">← 上一课</a><a class="next" href="#l4">下一课：三层安全锁词 →</a></div>
+    </article>
+
+    <!-- ==================== LESSON 4 ==================== -->
+    <article class="lesson" id="l4" data-title="三层安全锁词机制">
+      <p class="lesson-tag">第 04 课 · 稳定与准确</p>
+      <h2>怎么判断“前缀已经稳了”？三层渐进锁词机制</h2>
+      <p>前缀续写有个天生的矛盾：</p>
+      <ul>
+        <li><strong>锁太激进</strong>：刚听半秒就把错词锁死进 <code>committedTokens</code>，后面即使听到更多上下文也<strong>再也改不回来了</strong>（准确率暴跌）。</li>
+        <li><strong>锁太保守</strong>：一直不锁，等到 30 秒说完还得从头生成 70 个词（延迟爆炸）。</li>
+      </ul>
+      <p>我们在工程上用<strong>三层渐进机制</strong>把“稳”和“快”同时做到位：</p>
+
+      <div class="step-cards">
+        <div class="step-card"><b>第 1 层 · 多帧精确共识（2-IR / 3-IR LCP + Holdback）</b><br>拿本次 IR 和上一帧 IR 的 <code>token_ids</code> 求<strong>最长公共前缀（LCP）</strong>，再保守地往回退 <code>holdback = 3</code> 个 token（因为句尾最后 2~3 个词声音还没发全，最容易改）。如果连续 3 帧都一致，把 holdback 收紧到 <code>2</code>。</div>
+        <div class="step-card"><b>第 2 层 · 高置信度早锁（Logprob Stability）</b><br>每吐一个 token，模型都能顺手给出置信度 <code>logprob</code>。只要前面一串 token 每个概率都 <code>≥ 95%</code>（<code>logprob ≥ -0.0513</code>）且语种头已确认，就允许只留 <code>2</code> 个 holdback 提前锁定——<strong>专治 3 秒短句来不及等 2 帧 IR 的痛点</strong>！</div>
+        <div class="step-card"><b>第 3 层 · 单点抖动破冰（Stall-Breaker）</b><br>真实音频里，偶尔会出现第 10 个词在 <code>"a"</code> 和 <code>"the"</code> 之间来回横跳，导致 LCP 永远卡死在第 10 个位置，后面已经稳如泰山的 35 个词一个都锁不住！一旦发现“未锁尾巴 ≥ <code>holdback + 8</code>”，主动把水位向前推进到 <code>len - 5</code>，打破死锁。</div>
+      </div>
+
+      <div class="lab" id="lab-commit">
+        <div class="lab-head">
+          <div class="lab-title"><span class="lab-badge">交互实验 2</span> 逐帧观察：一句真实语音是怎么被安全“锁词”的</div>
+        </div>
+        <div class="btn-group" id="lc-steps">
+          <button type="button" class="seg-btn active" data-step="0">IR #1 (0.8s)</button>
+          <button type="button" class="seg-btn" data-step="1">IR #2 (1.5s)</button>
+          <button type="button" class="seg-btn" data-step="2">IR #3 (2.3s)</button>
+          <button type="button" class="seg-btn" data-step="3">IR #4 (3.2s)</button>
+          <button type="button" class="seg-btn" data-step="4">Final (3.5s)</button>
+        </div>
+        <div class="controls" style="margin-top:10px">
+          <label class="ctrl">Holdback 回退词数：<b id="lc-hb-v">3</b>
+            <input id="lc-hb" type="range" min="1" max="5" step="1" value="3">
+          </label>
+          <div class="ctrl">高置信度早锁 (p≥0.95)：
+            <div class="btn-group" id="lc-lp">
+              <button type="button" class="seg-btn active" data-on="1">开启</button>
+              <button type="button" class="seg-btn" data-on="0">关闭</button>
+            </div>
+          </div>
+        </div>
+        <div class="tok-strip" id="lc-strip"></div>
+        <div class="legend">
+          <span><i style="background:var(--blue)"></i>语种头（需先确认）</span>
+          <span><i style="background:var(--good)"></i>已锁定（下次直接续写）</span>
+          <span><i style="background:var(--warn)"></i>Holdback 缓冲带</span>
+          <span><i style="background:var(--line)"></i>草稿（仍可变）</span>
+        </div>
+        <p id="lc-note" style="font-size:13.5px;color:var(--muted);margin:10px 0 0"></p>
+      </div>
+
+<pre><code><span class="cm">// 核心锁词逻辑（精简伪代码，几十行搞定）</span>
+lcp2 := <span class="kw">lcpLen</span>(prevTokens, curTokens)
+cand := <span class="kw">max</span>(<span class="kw">len</span>(committed), lcp2 - holdback)
+<span class="kw">if</span> lcp3 := <span class="kw">min</span>(lcp2, <span class="kw">lcpLen</span>(prev2Tokens, curTokens)); lcp3-(holdback-<span class="nu">1</span>) &gt; cand {
+    cand = lcp3 - (holdback - <span class="nu">1</span>)
+}
+<span class="kw">if</span> lpStability &amp;&amp; langConfirmed &amp;&amp; hpLen-<span class="nu">2</span> &gt; cand {
+    cand = hpLen - <span class="nu">2</span>           <span class="cm">// 第 2 层：高置信度提前锁定</span>
+}
+<span class="kw">if</span> cand == <span class="kw">len</span>(committed) &amp;&amp; <span class="kw">len</span>(curTokens)-cand &gt;= holdback+<span class="nu">8</span> {
+    cand = <span class="kw">len</span>(curTokens) - <span class="nu">5</span>  <span class="cm">// 第 3 层：单词横跳破冰</span>
+}
+committed = curTokens[:cand]</code></pre>
+
+      <div class="quiz" data-quiz="q4" data-answer="2">
+        <p class="quiz-q">自测 04：为什么算完两帧 IR 的最长公共前缀（LCP）后，还要特意往回退 <code>holdback = 3</code> 个 token 才锁？</p>
+        <div class="quiz-opts">
+          <button class="quiz-opt" data-idx="0">A. 为了凑齐 8 字节内存对齐</button>
+          <button class="quiz-opt" data-idx="1">B. 因为模型每次最多只能接收 3 个前缀 token</button>
+          <button class="quiz-opt" data-idx="2">C. 句尾刚吐出的最后几个词声音可能还没发全、最容易被后续音频修正，退 3 个防止锁错</button>
+        </div>
+        <div class="quiz-fb" data-explain="答对了！比如用户正说到 'recog-' 时，模型先猜成 'record'，多给 200ms 才变成 'recognize'。留出 2~3 个 token 的缓冲带，就能把这类半截词挡在锁定区外面。"></div>
+      </div>
+      <div class="lesson-nav"><a href="#l3">← 上一课</a><a class="next" href="#l5">下一课：增量音频传输 →</a></div>
+    </article>
+
+    <!-- ==================== LESSON 5 ==================== -->
+    <article class="lesson" id="l5" data-title="增量音频传输与二进制协议">
+      <p class="lesson-tag">第 05 课 · 通信瘦身</p>
+      <h2>音频传输瘦身：把每次 960 KB 压成 16 KB（40× 省流量）</h2>
+      <p>接下来是很多团队第一版都忽略的纯系统工程瓶颈：<strong>重复拷贝整段音频！</strong></p>
+      <p>16 kHz、16-bit 单声道音频每秒是 <strong>32 KB</strong>，30 秒就是 <strong>960 KB</strong>。如果每一帧 IR 都把从 0 秒到当前的完整音频重发一次，300 路并发时每秒要序列化、发送、反序列化 <strong>几百 MB 音频</strong>——光 CPU 拷贝和 GC 就能把延迟拉毛刺！</p>
+
+      <h3>解法：会话粘性连接 + Delta-PCM 环形缓冲</h3>
+      <ol>
+        <li><strong>极简 16 字节二进制帧头（Unix Socket）</strong>：<code>[magic 4B][op 1B][flags 1B][reserved 2B][meta_len 4B][pcm_len 4B] + meta_json + raw_int16_pcm</code>。音频直接裸传 <code>int16</code> 字节流，不走 Base64、不走 Protobuf 拷贝。</li>
+        <li><strong>按会话固定分片（FIFO 保证）</strong>：同一个会话（<code>scope</code>）的所有 <code>INFER / ABORT / CLOSE_SEG</code> 固定哈希到连接池里的同一条 Socket，保证增量包严格按顺序到达。</li>
+        <li><strong>只传新增 Delta</strong>：服务端为每个活跃句子维护一块预分配的 30 秒缓冲（<code>seg_bufs[seg_key]</code>）。客户端记录 <code>sentSamples</code>，每次只发 <code>base_samples = sentSamples</code> 和新增的 ~0.5 秒音频（仅 <strong>16 KB</strong>）！Final 结束立即释放缓冲。</li>
+      </ol>
+
+      <div class="lab" id="lab-ipc">
+        <div class="lab-head">
+          <div class="lab-title"><span class="lab-badge">交互实验 3</span> 全量重传 vs Delta-PCM 增量通道带宽对比</div>
+        </div>
+        <div class="controls">
+          <label class="ctrl">并发通话路数：<b id="li-c-v">200 路</b>
+            <input id="li-c" type="range" min="10" max="600" step="10" value="200">
+          </label>
+          <label class="ctrl">平均句长：<b id="li-s-v">20 秒</b>
+            <input id="li-s" type="range" min="4" max="30" step="2" value="20">
+          </label>
+        </div>
+        <div class="bar-stack">
+          <div class="bar-row">
+            <div class="bar-head"><span>每次 IR 传全量音频（传统做法）</span><b id="li-full">0 MB/s</b></div>
+            <div class="bar-track"><div class="bar-fill warn" id="li-full-bar" style="width:100%"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-head"><span>Delta-PCM 增量传输（只发新增）</span><b id="li-delta" style="color:var(--accent-ink)">0 MB/s</b></div>
+            <div class="bar-track"><div class="bar-fill fused" id="li-delta-bar" style="width:6%"></div></div>
+          </div>
+        </div>
+        <div class="stat-row">
+          <div class="stat"><span>单次 IR 平均载荷</span><b id="li-pkt" class="good">16 KB</b></div>
+          <div class="stat"><span>IPC 流量节省</span><b id="li-ratio" class="good">20×</b></div>
+          <div class="stat"><span>服务端内存占用</span><b id="li-mem">0 MB</b></div>
+        </div>
+      </div>
+
+      <div class="quiz" data-quiz="q5" data-answer="1">
+        <p class="quiz-q">自测 05：为什么使用 Delta-PCM 增量协议时，同一个会话的请求必须固定路由到连接池中的同一条 Socket？</p>
+        <div class="quiz-opts">
+          <button class="quiz-opt" data-idx="0">A. 因为 Unix Socket 只允许开 1 条连接</button>
+          <button class="quiz-opt" data-idx="1">B. 保证增量音频包按 FIFO 顺序到达，避免第 2 段增量比第 1 段先到导致偏移错乱</button>
+          <button class="quiz-opt" data-idx="2">C. 为了让加密握手只做一次</button>
+        </div>
+        <div class="quiz-fb" data-explain="完全正确！连接池里多条 Socket 并行读写时，如果不按会话做一致性路由，后发的增量可能先被服务端读到，造成 base_samples 错位。"></div>
+      </div>
+      <div class="lesson-nav"><a href="#l4">← 上一课</a><a class="next" href="#l6">下一课：高并发调度与背压 →</a></div>
+    </article>
+
+    <!-- ==================== LESSON 6 ==================== -->
+    <article class="lesson" id="l6" data-title="高并发调度与背压防雪崩">
+      <p class="lesson-tag">第 06 课 · 高并发核心</p>
+      <h2>高并发不雪崩的秘诀：优先级调度、双档闸门与自适应节流</h2>
+      <p>单路测完延迟只有 25 ms，结果一压到 100 路并发，Final p99 突然飙到 1,200 ms——这是几乎所有流式系统都会撞上的第一堵墙。</p>
+      <p><strong>罪魁祸首叫“队头阻塞（Head-of-Line Blocking）”</strong>：用户说话期间不断刷 IR，并发一高，GPU 队列里瞬间堆满了几十上百个“预览请求（IR）”；这时某位用户说完话（Final 到达），被死死堵在几十个 IR 后面！</p>
+
+      <h3>四把工程手术刀，彻底治好高并发雪崩</h3>
+      <ol>
+        <li><strong>后端双队列：Final 绝对优先 + 秒级 Abort</strong><br>推理引擎维护 <code>final_q</code> 和 <code>ir_q</code> 两条队列，每次拼 batch 先清空 <code>final_q</code>，有多余空位才放 IR。同时，一旦某路收到 Final，编排层立刻发 <code>OP_ABORT</code> 砍掉同一路还没算完的旧 IR（&lt;0.1 ms），绝不浪费算力。</li>
+        <li><strong>两档 IR 并发闸门（Adaptive IR Gate）</strong><br>编排层用信号量严格限制“同时在 GPU 里跑的 IR 总数”：平时最多允许 <code>max_ir = 10</code> 路 IR 并发；<strong>只要系统里有哪怕 1 个 Final 在跑，瞬间把 IR 上限压成 <code>2</code>（甚至 <code>0</code>）</strong>，把 GPU 算力全部让给 Final！</li>
+        <li><strong>欠账优先（<code>audioGapMs</code> 调度）</strong><br>那么多路都在等 IR 闸门，先放谁进去？不是先来先服务（FIFO），而是算每路<strong>“距离上次锁词又积累了多少毫秒新音频”</strong>——欠账最多的那路优先！这样所有长句都能在 Final 前把前缀锁齐，彻底削平 p99 长尾。</li>
+        <li><strong>自适应刷新间隔（短句密、长句疏）</strong><br>刚开口前 2 秒每 250–300 ms 刷一次 IR（保证首字快）；句子变长后按 <code>interval = min(800ms, base + 0.04 × audioMs)</code> 自动放缓刷新——人类看字幕根本察觉不到 400 ms vs 700 ms 的差别，却直接省下一半 GPU 算力！</li>
+      </ol>
+
+      <div class="lab" id="lab-sched">
+        <div class="lab-head">
+          <div class="lab-title"><span class="lab-badge">交互实验 4</span> 并发压力下的 Final p99 调度模拟器</div>
+        </div>
+        <div class="controls">
+          <label class="ctrl">同时在线说话人数：<b id="ls-c-v">150 路</b>
+            <input id="ls-c" type="range" min="16" max="500" step="16" value="150">
+          </label>
+          <div class="ctrl">调度策略：
+            <div class="btn-group" id="ls-mode">
+              <button type="button" class="seg-btn" data-m="naive">无保护 FIFO</button>
+              <button type="button" class="seg-btn active" data-m="smart">Final优先 + 双档闸门 + 自适应</button>
+            </div>
+          </div>
+        </div>
+        <svg class="diagram" id="ls-svg" viewBox="0 0 500 135" role="img" aria-label="队列与延迟模拟"></svg>
+        <div class="stat-row">
+          <div class="stat"><span>排队中的 IR</span><b id="ls-q">0</b></div>
+          <div class="stat"><span>Final 平均延迟</span><b id="ls-mean" class="good">0 ms</b></div>
+          <div class="stat"><span>Final p99 延迟</span><b id="ls-p99" class="good">0 ms</b></div>
+          <div class="stat"><span>用户体验</span><b id="ls-ux" class="good">丝滑</b></div>
+        </div>
+      </div>
+
+      <div class="quiz" data-quiz="q6" data-answer="0">
+        <p class="quiz-q">自测 06：为什么高并发时要按“未锁定音频长度（<code>audioGapMs</code>）”给等待中的 IR 排序，而不是简单的 FIFO？</p>
+        <div class="quiz-opts">
+          <button class="quiz-opt" data-idx="0">A. 优先帮欠账最长的会话补锁前缀，避免它马上结束时被迫重解一大段导致 p99 飙高</button>
+          <button class="quiz-opt" data-idx="1">B. 因为 FIFO 队列无法用 Go 实现</button>
+          <button class="quiz-opt" data-idx="2">C. 为了让刚开口的短句永远排在最后面</button>
+        </div>
+        <div class="quiz-fb" data-explain="说到点子上了！p99 延迟是由“最倒霉、前缀落后的那 1% 会话”决定的。按欠账优先调度（同时给首帧 IR 加权重保 TTFP），能把所有会话的尾巴都压短。"></div>
+      </div>
+      <div class="lesson-nav"><a href="#l5">← 上一课</a><a class="next" href="#l7">下一课：句尾魔法加速与质检 →</a></div>
+    </article>
+
+    <!-- ==================== LESSON 7 ==================== -->
+    <article class="lesson" id="l7" data-title="近端点转正与静音/复读守卫">
+      <p class="lesson-tag">第 07 课 · 细节提速</p>
+      <h2>句尾的“零算力魔法”：近端点 IR 直接转正 &amp; 异常守卫</h2>
+      <p>当主干架构打通后，还有三个看似不起眼、实战收益却极大的“巧劲”：</p>
+
+      <h3>1. 近端点 IR 直接转正（Near-Endpoint Promotion）</h3>
+      <p>想一个真实细节：VAD 是怎么判断“用户说完这句话了”？它必须听到 <strong>200~500 ms 的静音</strong>才敢触发句末 Final！</p>
+      <p>这意味着：<strong>句子最后几百毫秒里，大概率根本没有新的人声！</strong></p>
+      <ul>
+        <li><strong>已算完直接转正</strong>：如果就在句尾前 <code>160 ms</code> 内，我们刚刚拿到一帧干净的 IR，直接把它升级成 Final 返回！<strong>0 次 GPU 调用，Final TTF ≈ 1 ms</strong>，还能省掉 15%~25% 的 GPU 算力！</li>
+        <li><strong>正在算就等 35 ms</strong>：如果此时正好有一帧覆盖到句尾 <code>160 ms</code> 内的 IR 已经在 GPU 上跑了，别急着 Abort 它——稍微等它最多 <code>35 ms</code>，等它算完直接转正，比砍掉重跑一个 Final 更快更省！</li>
+      </ul>
+
+      <svg class="diagram" viewBox="0 0 600 108" role="img" aria-label="近端点 IR 转正时间轴">
+        <rect x="16" y="34" width="380" height="28" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>
+        <text x="206" y="52" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--accent-ink)">人声区 (0.0s → 4.6s)</text>
+        <rect x="396" y="34" width="160" height="28" rx="6" fill="var(--surface-2)" stroke="var(--line)" stroke-dasharray="4 3"/>
+        <text x="476" y="52" text-anchor="middle" font-size="12" fill="var(--muted)">VAD 静音等待 (400ms)</text>
+        <line x1="485" y1="16" x2="485" y2="76" stroke="var(--good)" stroke-width="2.5"/>
+        <text x="485" y="13" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--good)">最新 IR 覆盖到这里</text>
+        <line x1="556" y1="16" x2="556" y2="76" stroke="var(--warn)" stroke-width="2.5"/>
+        <text x="556" y="94" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--warn)">VAD 触发 Final</text>
+        <text x="520" y="76" text-anchor="middle" font-size="11" fill="var(--good)">仅差 &lt;160ms</text>
+        <text x="206" y="94" text-anchor="middle" font-size="12" fill="var(--muted)">差值 ≤ 160ms 且结果干净 → 零 GPU 算力直接把 IR 转正为 Final！</text>
+      </svg>
+
+      <h3>2. RMS 静音门控（Silence Gate）</h3>
+      <p>VAD 刚触发开口时，前 0.3~0.6 秒常常只是翻书声或呼吸底噪。算一下音频帧的均方根音量（<code>RMS &lt; 0.0008</code>）就直接跳过首帧 IR——既不浪费 GPU，也防止模型对着空白噪音产生幻觉（比如瞎编 <code>"Thank you for watching."</code>）。</p>
+
+      <h3>3. 复读死循环守卫（Repetition Loop Guard）</h3>
+      <p>自回归大模型都有一个经典毛病：遇到含糊噪音偶尔会卡死在复读机状态（<code>"and the and the and the..."</code>）。编排层对每帧 IR 做一个微秒级纯 CPU 体检：</p>
+      <ul>
+        <li>尾部是否出现同一段 1~6 token 短语连续重复 ≥ 4 次？</li>
+        <li>长输出（≥ 24 token）的不重复词汇占比是否跌破 <code>28%</code>？</li>
+      </ul>
+      <p>只要命中任一条，立刻打标 <code>contaminated = true</code>——<strong>既不推给用户看，也不锁进前缀，也不允许转正</strong>，等到 Final 干净重算！</p>
+
+      <div class="quiz" data-quiz="q7" data-answer="1">
+        <p class="quiz-q">自测 07：如果某帧 IR 命中了复读死循环守卫（<code>contaminated = true</code>），编排层应该怎么处理？</p>
+        <div class="quiz-opts">
+          <button class="quiz-opt" data-idx="0">A. 截断前半段后照常锁定进 <code>committedTokens</code></button>
+          <button class="quiz-opt" data-idx="1">B. 既不锁进前缀、也不允许近端点转正，让 Final 基于之前干净的前缀重算</button>
+          <button class="quiz-opt" data-idx="2">C. 直接断开用户的 gRPC 连接</button>
+        </div>
+        <div class="quiz-fb" data-explain="正确！复读污染最可怕的是被锁进前缀后传染给后续所有帧。果断隔离脏 IR，Final 就能干净恢复。"></div>
+      </div>
+      <div class="lesson-nav"><a href="#l6">← 上一课</a><a class="next" href="#l8">下一课：线上真实大坑排查 →</a></div>
+    </article>
+
+    <!-- ==================== LESSON 8 ==================== -->
+    <article class="lesson" id="l8" data-title="真实大坑：自动语种误锁与误翻">
+      <p class="lesson-tag">第 08 课 · 实战复盘</p>
+      <h2>踩出来的真实大坑：为什么离线 WER 3%，一流式就变成 6.5%？</h2>
+      <p>这一课最值钱——因为它是真实上线压测中抓出来的经典 Bug，而且<strong>完全不是模型不行，全是流式边界条件没护住</strong>。</p>
+      <p>多语种语音大模型在识别时，通常会先吐一个内部“语种标签头”，再吐正文，例如：</p>
+<pre><code><span class="st">&lt;src=English&gt;&lt;tgt=English&gt;\n</span>I think the European citizens understood...</code></pre>
+
+      <p>在真实带口音的多语种会议音频（如欧洲议会英语）上，如果开启了<strong>自动语种检测（Auto-LID，不预先指定语言）</strong>，我们抓到了两个隐蔽至极的线上炸弹：</p>
+
+      <div class="compare">
+        <div>
+          <p class="lbl bad">💣 炸弹 1：跨语种误翻（<code>src != tgt</code>）</p>
+          <p>遇到立陶宛/波兰口音的英语时，模型偶尔自己吐出：<br><code>&lt;src=English&gt;&lt;tgt=Lithuanian&gt;\n...</code><br>明明在做“听写转写”，它居然顺手把整句英语<strong>翻译</strong>成了立陶宛语！</p>
+        </div>
+        <div>
+          <p class="lbl bad">💣 炸弹 2：前 1 秒语种误锁（<code>src == tgt</code>）</p>
+          <p>刚开口 0.7 秒只有 1~2 个词，重口音让前两帧 IR 都猜成：<br><code>&lt;src=Lithuanian&gt;&lt;tgt=Lithuanian&gt;\n</code><br>编排层一看两帧一致，啪一下锁进前缀——<strong>后面 15 秒标准英语全被迫翻成立陶宛语！</strong></p>
+        </div>
+      </div>
+
+      <h3>三道防线，把 WER 从 6.5% 直接打回 2.8%–3.8%</h3>
+      <ol>
+        <li><strong>服务端解析 <code>hdr_len</code> + <code>bad_lang</code></strong>：扫描输出前 24 个 token，算出语种标签头占了几个 token（<code>hdr_len</code>），并检查所有 <code>&lt;src=X&gt;&lt;tgt=Y&gt;</code> 是否大小写不敏感相等；不等则标记 <code>bad_lang = true</code>。</li>
+        <li><strong>IR 丢弃，Final 无阻塞插队重解</strong>：IR 收到 <code>bad_lang = true</code> 直接当脏帧丢弃；Final 如果碰到 <code>bad_lang = true</code>，响应线程把 <code>prefix_ids</code> 强行改成 <code>encode("&lt;src=X&gt;&lt;tgt=X&gt;\n")</code>，插回 <code>final_q</code> 队头自动重解一次（只允许重解 1 次防死循环）！</li>
+        <li><strong>语种头“双重确认 + 2 秒冷静期”</strong>：
+          <ul>
+            <li>永远要求至少越过 <code>hdr_len + 2</code> 个正文词、且连续 2 帧 IR 语种头一致才允许锁词（绝不锁孤零零的标签头）。</li>
+            <li>在 <code>locale == ""</code>（自动检测语种）模式下，<strong>前 2000 ms 音频只展示 IR、不锁定初始前缀</strong>——不影响 700 ms 首字速度，却让模型有足够音频认准口音后再落锁！</li>
+          </ul>
+        </li>
+      </ol>
+
+      <div class="callout tip">
+        <strong>给开发者的通用排查心法</strong>
+        只要发现“流式 WER 比离线高出 1% 以上”，别急着怀疑模型！把错得最多的前 10 条音频打印出来——<strong>80% 的流式质量退化，都是因为某 1~2 条音频在开头 1 秒锁错了前缀（语种错、复读、半截词），然后被延续了一整句</strong>。
+      </div>
+
+      <div class="quiz" data-quiz="q8" data-answer="2">
+        <p class="quiz-q">自测 08：在 Auto-LID（未指定语种）模式下，把首次锁前缀推迟到音频满 2 秒，会拖慢用户看到第一个字幕字的时间（TTFP）吗？</p>
+        <div class="quiz-opts">
+          <button class="quiz-opt" data-idx="0">A. 会，用户必须干等 2 秒才能看到第一个字</button>
+          <button class="quiz-opt" data-idx="1">B. 会，因为前 2 秒不能发送任何 IR 请求</button>
+          <button class="quiz-opt" data-idx="2">C. 不会！IR 依然在 0.7 秒正常吐字展示给用户，只是暂不把前 2 秒的语种头“永久锁死”</button>
+        </div>
+        <div class="quiz-fb" data-explain="完美理解！“展示给用户看”和“永久锁死作为下次前缀”是两件完全可以分开的事。前 2 秒保持可修正，既不牺牲首字体验，又大幅提升强口音准确率。"></div>
+      </div>
+      <div class="lesson-nav"><a href="#l7">← 上一课</a><a class="next" href="#l9">下一课：指标体系与落地清单 →</a></div>
+    </article>
+
+    <!-- ==================== LESSON 9 ==================== -->
+    <article class="lesson" id="l9" data-title="评测指标体系与工程落地清单">
+      <p class="lesson-tag">第 09 课 · 度量与演进</p>
+      <h2>怎么科学证明你的流式更好？四维指标 + 落地清单</h2>
+      <p>很多团队做流式只看一个 <code>Final WER</code> 或 <code>平均延迟</code>，结果用户一用就吐槽“字幕老闪、说完卡半天”。一套合格的流式评测，必须同时盯住 <strong>4 个维度</strong>：</p>
+
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>维度</th><th>核心指标</th><th>大白话含义</th><th>优秀参考线</th></tr></thead>
+          <tbody>
+            <tr><td><strong>1. 终稿准确</strong></td><td><code>Final WER</code> / <code>TER</code></td><td>去标点词错率 / 含标点大小写表面错率</td><td>与离线持平（差值 ≤ 0.2%）</td></tr>
+            <tr><td><strong>2. 字幕观感</strong></td><td><code>LastIR WER</code> / <code>Flicker</code> / <code>MonoAppend%</code></td><td>句尾字幕准不准、平均每词被改写几次、纯追加不闪烁比例</td><td>Flicker &lt; 0.20，MonoAppend &gt; 84%</td></tr>
+            <tr><td><strong>3. 体感速度</strong></td><td><code>TTFP</code> / <code>stTTFP</code> / <code>Final TTF p99</code></td><td>出首字时间 / 首字不再反悔时间 / 说完出终稿 p99</td><td>TTFP &lt; 900ms，TTF p99 ≤ 150ms</td></tr>
+            <tr><td><strong>4. 单卡成本</strong></td><td><code>SLA 内最大并发路数</code></td><td>保证 p99 ≤ 150/200ms 或 Mean &lt; 330ms 时单卡扛几路</td><td>越高越省 GPU 账单</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="lab" id="lab-profile">
+        <div class="lab-head">
+          <div class="lab-title"><span class="lab-badge">交互实验 5</span> 不同架构与调参档位的综合对比</div>
+        </div>
+        <div class="btn-group" id="lpr-btns">
+          <button type="button" class="seg-btn" data-p="base">传统离线框架硬改流式</button>
+          <button type="button" class="seg-btn" data-p="vllm">独立流式编排 + vLLM + MTP</button>
+          <button type="button" class="seg-btn active" data-p="cuda">独立流式编排 + 纯 C++/CUDA 引擎</button>
+        </div>
+        <div class="stat-row">
+          <div class="stat"><span>100 路 Final p99</span><b id="lpr-p99" class="good">57 ms</b></div>
+          <div class="stat"><span>150ms SLA 并发 (30s)</span><b id="lpr-c150" class="good">288 路</b></div>
+          <div class="stat"><span>实话最大稳定并发</span><b id="lpr-max" class="good">600+ 路</b></div>
+          <div class="stat"><span>服务冷启动时间</span><b id="lpr-boot" class="good">~4 秒</b></div>
+        </div>
+        <div class="stat-row">
+          <div class="stat"><span>字幕闪烁 Flicker</span><b id="lpr-flk" class="good">0.17</b></div>
+          <div class="stat"><span>纯追加率 MonoAppend</span><b id="lpr-mono" class="good">85%</b></div>
+          <div class="stat"><span>首字稳定 stTTFP</span><b id="lpr-st" class="good">~880 ms</b></div>
+          <div class="stat"><span>Final WER</span><b id="lpr-wer" class="good">~3.5–4.0%</b></div>
+        </div>
+        <p id="lpr-desc" style="font-size:13.5px;color:var(--muted);margin:10px 0 0"></p>
+      </div>
+
+      <h3>一页纸落地清单（带回团队直接对照做）</h3>
+      <ol>
+        <li><strong>协议先行</strong>：编排层与推理层之间定好 4 个原语：<code>INFER</code>（带增量 PCM + <code>prefix_token_ids</code>）、<code>ABORT</code>、<code>CLOSE_SEG</code>、<code>PING</code>。</li>
+        <li><strong>锁 token 不锁文本</strong>：永远对整数 <code>token_ids</code> 做 2-IR/3-IR LCP + Holdback + 高置信度早锁 + 单词横跳破冰。</li>
+        <li><strong>保 Final 压 IR</strong>：服务端 <code>final_q &gt; ir_q</code>，编排层两档并发闸门（有 Final 时压低 IR 并发），IR 按欠账 <code>audioGapMs</code> 优先、间隔随句长自适应拉大。</li>
+        <li><strong>句尾省算力</strong>：160 ms 近端点 IR 直接转正 + 35 ms 在途等待；RMS 静音门控；复读死循环拦截。</li>
+        <li><strong>护住语种头</strong>：服务端返回 <code>hdr_len</code> 与 <code>bad_lang</code>，Final 误翻自动插队重解；Auto-LID 模式前 2 秒只展示不锁死。</li>
+        <li><strong>进阶提速</strong>：在推理引擎侧打开 <strong>MTP（多步投机解码）</strong>、消除 Python/IPC 抖动（或升级纯 C++/CUDA 引擎），即可把同样这套流式编排层的并发能力再翻 2–4 倍！</li>
+      </ol>
+
+      <div class="quiz" data-quiz="q9" data-answer="1">
+        <p class="quiz-q">自测 09：为什么评测流式字幕体验时，不能只看 <code>TTFP</code>（首字出现时间），还要看 <code>stTTFP</code> 和 <code>Flicker</code>？</p>
+        <div class="quiz-opts">
+          <button class="quiz-opt" data-idx="0">A. 因为 TTFP 无法在客户端测量</button>
+          <button class="quiz-opt" data-idx="1">B. 如果为了抢快在 300ms 就乱吐错字、后面反复擦掉重写，TTFP 虽低但用户眼睛会被闪花</button>
+          <button class="quiz-opt" data-idx="2">C. 因为 Flicker 越高代表 GPU 利用率越高</button>
+        </div>
+        <div class="quiz-fb" data-explain="恭喜通关！好的流式产品追求的是“快、稳、准”的平衡：既早出字，又尽量只追加不反悔，说完话瞬间定稿。"></div>
+      </div>
+      <div class="lesson-nav"><a href="#l8">← 上一课</a><a class="next" href="/">返回首页 ↗</a></div>
+    </article>
+
+    <footer class="course-foot">
+      <span>Liu Wei · The learning collection</span>
+      <span>单文件零依赖 · 手机与桌面端自适应 · 深浅主题可切</span>
+    </footer>
+  </main>
+</div>
+
+<script>
+(function(){
+  // Theme toggle
+  const root = document.documentElement;
+  const themeBtn = document.getElementById('theme-toggle');
+  function applyTheme(t){
+    root.setAttribute('data-theme', t);
+    themeBtn.textContent = t === 'dark' ? '浅色' : '深色';
+    try{ localStorage.setItem('streaming-asr-theme', t); }catch(e){}
+  }
+  let initTheme = 'light';
+  try{
+    const saved = localStorage.getItem('streaming-asr-theme');
+    if (saved === 'dark' || saved === 'light') initTheme = saved;
+    else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) initTheme = 'dark';
+  }catch(e){}
+  applyTheme(initTheme);
+  themeBtn.addEventListener('click', () => applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'));
+
+  // Build lesson rail & mobile collapsible curriculum
+  const lessons = Array.from(document.querySelectorAll('.lesson'));
+  const railList = document.getElementById('rail-list');
+  const railMap = new Map();
+  const solved = new Set();
+  let activeIdx = 0;
+
+  const railBody = document.getElementById('rail-body');
+  const railToggle = document.getElementById('curriculum-toggle');
+  const railMobileMeta = document.getElementById('rail-mobile-meta');
+  const mqMobile = window.matchMedia('(max-width: 960px)');
+  function setRailOpen(open){
+    railBody.classList.toggle('collapsed', !open);
+    railToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    railToggle.textContent = open ? '收起 ▴' : '目录 ▾';
+  }
+  function syncRailForViewport(){ setRailOpen(!mqMobile.matches); }
+  syncRailForViewport();
+  if (mqMobile.addEventListener) mqMobile.addEventListener('change', syncRailForViewport);
+  railToggle.addEventListener('click', () => setRailOpen(railBody.classList.contains('collapsed')));
+
+  function syncMobileMeta(){
+    const title = lessons[activeIdx] ? lessons[activeIdx].dataset.title : '';
+    railMobileMeta.textContent = (activeIdx + 1) + '/' + lessons.length + ' · ' + title + ' · ' + solved.size + '/' + lessons.length + ' ✓';
+  }
+
+  lessons.forEach((sec, i) => {
+    const a = document.createElement('a');
+    a.className = 'rail-item';
+    a.href = '#' + sec.id;
+    a.innerHTML = '<span class="rail-num">' + (i + 1) + '</span><span>' + sec.dataset.title + '</span>';
+    a.addEventListener('click', () => { if (mqMobile.matches) setRailOpen(false); });
+    railList.appendChild(a);
+    railMap.set(sec.id, a);
+  });
+
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        railMap.forEach(a => a.classList.remove('active'));
+        const link = railMap.get(e.target.id);
+        if (link) link.classList.add('active');
+        activeIdx = lessons.indexOf(e.target);
+        syncMobileMeta();
+      }
+    });
+  }, { rootMargin: '-20% 0px -65% 0px' });
+  lessons.forEach(l => io.observe(l));
+  if (lessons[0]) railMap.get(lessons[0].id).classList.add('active');
+
+  const progText = document.getElementById('rail-progress-text');
+  const progBar = document.getElementById('rail-progress-bar');
+  function updateProgress(){
+    progText.textContent = '已完成 ' + solved.size + ' / ' + lessons.length + ' 题自测';
+    progBar.style.width = (solved.size / lessons.length * 100) + '%';
+    syncMobileMeta();
+  }
+  syncMobileMeta();
+
+  document.querySelectorAll('.quiz').forEach(q => {
+    const ans = Number(q.dataset.answer);
+    const fb = q.querySelector('.quiz-fb');
+    const explain = fb.dataset.explain;
+    const lessonId = q.closest('.lesson').id;
+    q.querySelectorAll('.quiz-opt').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.idx);
+        q.querySelectorAll('.quiz-opt').forEach(b => b.classList.remove('correct','wrong'));
+        if (idx === ans) {
+          btn.classList.add('correct');
+          fb.innerHTML = '<strong style="color:var(--good)">回答正确！</strong> ' + explain;
+          solved.add(q.dataset.quiz);
+          const link = railMap.get(lessonId);
+          if (link) link.classList.add('done');
+          updateProgress();
+        } else {
+          btn.classList.add('wrong');
+          fb.innerHTML = '<strong style="color:var(--bad)">再想想哦～</strong> 提示：回看一下本节加粗的核心结论。';
+        }
+      });
+    });
+  });
+
+  // ==================== LAB 1: Prefix Continuation ====================
+  let engPref = 0.9, engTok = 5.2, engBase = 10;
+  const lpSec = document.getElementById('lp-sec');
+  const lpPct = document.getElementById('lp-pct');
+  function renderLabPrefix(){
+    const sec = Number(lpSec.value), pct = Number(lpPct.value);
+    document.getElementById('lp-sec-v').textContent = sec + ' 秒';
+    document.getElementById('lp-pct-v').textContent = pct + '%';
+    const totTok = Math.max(8, Math.round(sec * 2.8));
+    const genTok = Math.max(2, Math.round(totTok * (100 - pct) / 100));
+    const prefillMs = engBase + sec * engPref;
+    const offMs = prefillMs + totTok * engTok;
+    const onMs  = prefillMs + genTok * engTok;
+    const save = Math.round((1 - onMs / offMs) * 100);
+    document.getElementById('lp-off-ms').textContent = offMs.toFixed(0) + ' ms';
+    document.getElementById('lp-on-ms').textContent = onMs.toFixed(0) + ' ms';
+    document.getElementById('lp-off-bar').style.width = '100%';
+    document.getElementById('lp-on-bar').style.width = Math.max(8, onMs / offMs * 100).toFixed(1) + '%';
+    document.getElementById('lp-tot').textContent = totTok + ' tok';
+    document.getElementById('lp-gen').textContent = genTok + ' tok';
+    document.getElementById('lp-save').textContent = '-' + save + '%';
+    const sla = document.getElementById('lp-sla');
+    if (onMs <= 150) { sla.textContent = '轻松达标'; sla.className = 'good'; }
+    else if (onMs <= 200) { sla.textContent = '接近临界'; sla.className = 'warn'; }
+    else { sla.textContent = '超标'; sla.className = 'bad'; }
+  }
+  lpSec.addEventListener('input', renderLabPrefix);
+  lpPct.addEventListener('input', renderLabPrefix);
+  document.getElementById('lp-eng').querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      document.getElementById('lp-eng').querySelectorAll('button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      engPref = Number(b.dataset.pref); engTok = Number(b.dataset.tok); engBase = Number(b.dataset.base);
+      renderLabPrefix();
+    });
+  });
+  renderLabPrefix();
+
+  // ==================== LAB 2: Progressive Commitment ====================
+  const frames = [
+    {
+      toks: [['<src=EN><tgt=EN>', 'hdr'], ['We', '0.98'], ['need', '0.96'], ['to', '0.72'], ['make', '0.58']],
+      lcp: 0, hp: 3, isFinal: false,
+      note: 'IR #1：刚听 0.8s，还没有上一帧可对比（语种头未经过 2 帧确认），所以即使前两词置信度高也暂不锁死，但屏幕上已经立刻显示字幕！'
+    },
+    {
+      toks: [['<src=EN><tgt=EN>', 'hdr'], ['We', '0.99'], ['need', '0.99'], ['to', '0.97'], ['make', '0.96'], ['sure', '0.95'], ['our', '0.88'], ['sys-', '0.61']],
+      lcp: 5, hp: 6, isFinal: false,
+      note: 'IR #2：语种头 2 帧一致确认！前 4 个正文词与 IR #1 完全重合，退掉 Holdback 缓冲带后安全落锁；若开启高置信度早锁，还可以多锁 1~2 个高概率词。'
+    },
+    {
+      toks: [['<src=EN><tgt=EN>', 'hdr'], ['We', '0.99'], ['need', '0.99'], ['to', '0.99'], ['make', '0.99'], ['sure', '0.98'], ['our', '0.97'], ['system', '0.96'], ['scales', '0.91'], ['fast', '0.67']],
+      lcp: 7, hp: 8, isFinal: false,
+      note: 'IR #3：上次的半截词 "sys-" 果然修正成了 "system"！因为刚才把它留在 Holdback 缓冲带里，完全没有被错误锁死。'
+    },
+    {
+      toks: [['<src=EN><tgt=EN>', 'hdr'], ['We', '0.99'], ['need', '0.99'], ['to', '0.99'], ['make', '0.99'], ['sure', '0.99'], ['our', '0.99'], ['system', '0.99'], ['scales', '0.98'], ['fast', '0.96'], ['and', '0.95'], ['clean', '0.82']],
+      lcp: 10, hp: 11, isFinal: false,
+      note: 'IR #4：已锁水位一路平滑推进到 "fast" 附近，整句大部分词已经定稿。'
+    },
+    {
+      toks: [['<src=EN><tgt=EN>', 'hdr'], ['We', 'locked'], ['need', 'locked'], ['to', 'locked'], ['make', 'locked'], ['sure', 'locked'], ['our', 'locked'], ['system', 'locked'], ['scales', 'locked'], ['fast', 'locked'], ['and', 'new'], ['cleanly.', 'new']],
+      lcp: 12, hp: 12, isFinal: true,
+      note: 'Final（说完话）：带上前 9 个已锁词做前缀续写，GPU 只新吐了最后 2 个词（"and cleanly."）就结束——耗时仅 ~20 ms！'
+    }
+  ];
+  let lcStep = 0, lcLp = true;
+  const lcHb = document.getElementById('lc-hb');
+  function renderLabCommit(){
+    const hb = Number(lcHb.value);
+    document.getElementById('lc-hb-v').textContent = hb;
+    const f = frames[lcStep];
+    let lockedEnd = 0;
+    if (f.isFinal) {
+      lockedEnd = f.toks.length;
+    } else if (f.lcp > 0) {
+      lockedEnd = Math.max(0, f.lcp - hb);
+      if (lcLp) lockedEnd = Math.max(lockedEnd, Math.max(0, f.hp - Math.min(2, hb)));
+      if (lockedEnd < 3) lockedEnd = 0; // require header + 2 content tokens
+    }
+    const strip = document.getElementById('lc-strip');
+    strip.innerHTML = f.toks.map((pair, idx) => {
+      const [txt, sub] = pair;
+      let cls = 'draft', tag = sub;
+      if (idx === 0) { cls = 'hdr'; tag = lockedEnd > 0 ? '已确认' : '待确认'; }
+      else if (f.isFinal) { cls = sub === 'locked' ? 'lock' : 'hold'; tag = sub === 'locked' ? '复用前缀' : 'Final新吐'; }
+      else if (idx < lockedEnd) { cls = 'lock'; tag = 'p=' + sub; }
+      else if (idx < Math.min(f.toks.length, Math.max(lockedEnd, f.lcp) + hb) && idx < f.toks.length - 1) { cls = 'hold'; tag = 'p=' + sub; }
+      else { cls = 'draft'; tag = 'p=' + sub; }
+      return '<span class="tok ' + cls + '">' + txt.replace(/</g,'&lt;').replace(/>/g,'&gt;') + '<small>' + tag + '</small></span>';
+    }).join('');
+    document.getElementById('lc-note').textContent = f.note;
+  }
+  lcHb.addEventListener('input', renderLabCommit);
+  document.getElementById('lc-steps').querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      document.getElementById('lc-steps').querySelectorAll('button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active'); lcStep = Number(b.dataset.step); renderLabCommit();
+    });
+  });
+  document.getElementById('lc-lp').querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      document.getElementById('lc-lp').querySelectorAll('button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active'); lcLp = b.dataset.on === '1'; renderLabCommit();
+    });
+  });
+  renderLabCommit();
+
+  // ==================== LAB 3: Delta-PCM IPC ====================
+  const liC = document.getElementById('li-c');
+  const liS = document.getElementById('li-s');
+  function renderLabIPC(){
+    const c = Number(liC.value), s = Number(liS.value);
+    document.getElementById('li-c-v').textContent = c + ' 路';
+    document.getElementById('li-s-v').textContent = s + ' 秒';
+    const irPerSec = 1.6; // average IR/s per active stream
+    const avgAudioSec = s / 2;
+    const fullMBs = c * irPerSec * (avgAudioSec * 32) / 1024;
+    const deltaMBs = c * 32 / 1024; // each stream only sends real-time 32 KB/s once!
+    const ratio = fullMBs / Math.max(0.01, deltaMBs);
+    const pktKB = Math.round(32 / irPerSec);
+    const memMB = (c * 0.96).toFixed(0);
+    document.getElementById('li-full').textContent = fullMBs.toFixed(1) + ' MB/s';
+    document.getElementById('li-delta').textContent = deltaMBs.toFixed(1) + ' MB/s';
+    document.getElementById('li-full-bar').style.width = '100%';
+    document.getElementById('li-delta-bar').style.width = Math.max(4, deltaMBs / fullMBs * 100).toFixed(1) + '%';
+    document.getElementById('li-pkt').textContent = pktKB + ' KB';
+    document.getElementById('li-ratio').textContent = ratio.toFixed(1) + '×';
+    document.getElementById('li-mem').textContent = memMB + ' MB';
+  }
+  liC.addEventListener('input', renderLabIPC);
+  liS.addEventListener('input', renderLabIPC);
+  renderLabIPC();
+
+  // ==================== LAB 4: Scheduler & Backpressure ====================
+  const lsC = document.getElementById('ls-c');
+  let lsMode = 'smart';
+  function renderLabSched(){
+    const c = Number(lsC.value);
+    document.getElementById('ls-c-v').textContent = c + ' 路';
+    let qIr, meanMs, p99Ms, ux, cls;
+    if (lsMode === 'naive') {
+      qIr = Math.round(c * 0.42);
+      meanMs = 35 + c * 4.2 + (c > 80 ? (c - 80) * 5.5 : 0);
+      p99Ms = meanMs * 2.1;
+    } else {
+      qIr = Math.min(10, Math.round(c / 16));
+      meanMs = 18 + c * 0.14;
+      p99Ms = 36 + c * 0.40 + (c > 320 ? (c - 320) * 0.45 : 0);
+    }
+    if (p99Ms <= 150) { ux = '丝滑 (<150ms)'; cls = 'good'; }
+    else if (p99Ms <= 300) { ux = '良好 (<300ms)'; cls = 'warn'; }
+    else { ux = '明显卡顿！'; cls = 'bad'; }
+
+    document.getElementById('ls-q').textContent = qIr + ' 个';
+    const mEl = document.getElementById('ls-mean');
+    const pEl = document.getElementById('ls-p99');
+    const uEl = document.getElementById('ls-ux');
+    mEl.textContent = meanMs.toFixed(0) + ' ms'; mEl.className = meanMs <= 120 ? 'good' : meanMs <= 330 ? 'warn' : 'bad';
+    pEl.textContent = p99Ms.toFixed(0) + ' ms'; pEl.className = cls;
+    uEl.textContent = ux; uEl.className = cls;
+
+    const svg = document.getElementById('ls-svg');
+    if (lsMode === 'naive') {
+      const blocks = Math.min(14, Math.max(3, Math.round(qIr / 8)));
+      let rects = '';
+      for (let i = 0; i < blocks; i++) {
+        rects += '<rect x="' + (22 + i * 24) + '" y="48" width="20" height="32" rx="4" fill="var(--warn-soft)" stroke="var(--warn)"/>' +
+                 '<text x="' + (32 + i * 24) + '" y="68" text-anchor="middle" font-size="10" fill="var(--ink)">IR</text>';
+      }
+      const fx = 22 + blocks * 24 + 4;
+      svg.innerHTML =
+        '<text x="22" y="28" font-size="12.5" font-weight="700" fill="var(--bad)">单一 FIFO 队列：Final 被死死堵在大量 IR 后面！</text>' +
+        rects +
+        '<rect x="' + Math.min(410, fx) + '" y="44" width="66" height="40" rx="6" fill="var(--bad-soft)" stroke="var(--bad)" stroke-width="2"/>' +
+        '<text x="' + (Math.min(410, fx) + 33) + '" y="68" text-anchor="middle" font-size="12" font-weight="700" fill="var(--bad)">Final 阻塞</text>' +
+        '<text x="22" y="114" font-size="12" fill="var(--muted)">结果：并发稍高，用户说完话要苦等前面几十个预览请求全部算完。</text>';
+    } else {
+      svg.innerHTML =
+        '<text x="22" y="24" font-size="12.5" font-weight="700" fill="var(--accent-ink)">双队列 + 双档闸门：Final 走 VIP 通道，IR 自动让路</text>' +
+        '<rect x="22" y="38" width="160" height="30" rx="6" fill="var(--good-soft)" stroke="var(--good)" stroke-width="1.8"/>' +
+        '<text x="102" y="57" text-anchor="middle" font-size="12" font-weight="700" fill="var(--ink)">VIP：Final 队列 (直通 GPU)</text>' +
+        '<rect x="22" y="76" width="160" height="28" rx="6" fill="var(--surface)" stroke="var(--line)"/>' +
+        '<text x="102" y="94" text-anchor="middle" font-size="11.5" fill="var(--muted)">IR 队列 (限流 ' + qIr + ' 路)</text>' +
+        '<rect x="225" y="42" width="120" height="58" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.8"/>' +
+        '<text x="285" y="67" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--accent-ink)">GPU 批处理</text>' +
+        '<text x="285" y="86" text-anchor="middle" font-size="11" fill="var(--ink)">先装满 Final</text>' +
+        '<line x1="182" y1="53" x2="222" y2="62" stroke="var(--good)" stroke-width="2.5"/>' +
+        '<line x1="182" y1="90" x2="222" y2="80" stroke="var(--line)" stroke-width="1.5" stroke-dasharray="4 3"/>' +
+        '<text x="364" y="66" font-size="12" font-weight="700" fill="var(--good)">p99 ≈ ' + p99Ms.toFixed(0) + ' ms</text>' +
+        '<text x="364" y="86" font-size="11.5" fill="var(--muted)">旧 IR 秒级 Abort</text>';
+    }
+  }
+  lsC.addEventListener('input', renderLabSched);
+  document.getElementById('ls-mode').querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      document.getElementById('ls-mode').querySelectorAll('button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active'); lsMode = b.dataset.m; renderLabSched();
+    });
+  });
+  renderLabSched();
+
+  // ==================== LAB 5: Profile Comparison ====================
+  const profiles = {
+    base: {
+      p99: ['642 ms', 'bad'], c150: ['8 路', 'bad'], max: ['~100 路', 'warn'], boot: ['180+ 秒', 'warn'],
+      flk: ['0.33', 'warn'], mono: ['78%', 'warn'], st: ['1,604 ms', 'warn'], wer: ['~3.8%', 'good'],
+      desc: '传统方案把流式状态塞在 Python 侧，缺少双档闸门与近端点转正，且并发高时大量 IR 被撤回白算，100 路时 p99 就突破 600 ms。'
+    },
+    vllm: {
+      p99: ['132 ms', 'good'], c150: ['144 路', 'good'], max: ['500 路', 'good'], boot: ['150 秒', 'warn'],
+      flk: ['0.15', 'good'], mono: ['84%', 'good'], st: ['1,056 ms', 'good'], wer: ['~3.8%', 'good'],
+      desc: '用本教程的完整流式编排层（Delta-PCM + 三层锁词 + 双档闸门 + 近端点转正 + 语种保护）搭配现代 vLLM + MTP 引擎：150ms SLA 并发直接翻 18 倍！'
+    },
+    cuda: {
+      p99: ['57 ms', 'good'], c150: ['288 路', 'good'], max: ['628+ 路', 'good'], boot: ['4 秒', 'good'],
+      flk: ['0.17', 'good'], mono: ['85%', 'good'], st: ['880 ms', 'good'], wer: ['~2.8–4.0%', 'good'],
+      desc: '因为编排层与推理层彻底解耦，把底层无缝替换成纯 C++/CUDA 引擎后，无需改一行流式逻辑：100 路 p99 压进 60 ms，30s 长句 150ms SLA 并发达 288 路，冷启动仅 4 秒！'
+    }
+  };
+  function renderProfile(key){
+    const p = profiles[key];
+    [['lpr-p99',p.p99],['lpr-c150',p.c150],['lpr-max',p.max],['lpr-boot',p.boot],
+     ['lpr-flk',p.flk],['lpr-mono',p.mono],['lpr-st',p.st],['lpr-wer',p.wer]].forEach(([id, pair]) => {
+      const el = document.getElementById(id);
+      el.textContent = pair[0]; el.className = pair[1];
+    });
+    document.getElementById('lpr-desc').textContent = p.desc;
+  }
+  document.getElementById('lpr-btns').querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      document.getElementById('lpr-btns').querySelectorAll('button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active'); renderProfile(b.dataset.p);
+    });
+  });
+  renderProfile('cuda');
+})();
+</script>
+</body>
+</html>
