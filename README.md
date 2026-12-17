@@ -5,6 +5,7 @@ Personal learning collection, published through GitHub Pages from `main`.
 - [Website](https://liuwei-git.github.io/)
 - [Flow Matching & Diffusion — An Interactive Course](https://liuwei-git.github.io/flow-matching-diffusion.html)
 - [LLM Architecture: From Transformers to 2026 — A Beginner’s Visual Course (Chinese)](https://liuwei-git.github.io/llm-architecture-tutorial.html)
+- Streaming ASR (Chinese): [From scratch](https://liuwei-git.github.io/streaming-asr-tutorial.html) · [v8: After you tap Done](https://liuwei-git.github.io/streaming-asr-v8-tutorial.html)
 - [Math tutorials and exercises (Chinese)](https://liuwei-git.github.io/math/)
 
 The Flow Matching & Diffusion course contains 15 lessons, 15 interactive labs, and 30 knowledge checks.

@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Streaming ASR v8 中文进阶课。跟着一句被听错的「南站东门」，动手做 5 个实验，理解音频前缀缓存、混合精度、历史草稿复核、主动提交调度和公平评测。">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>流式语音识别 v8：按下「完成」之后 | Liu Wei</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg:#f4f5f1; --surface:#fff; --surface-2:#f8f9f6; --ink:#202b39; --muted:#526663;
+  --line:#dce4e3; --accent:#12695f; --accent-ink:#0c4d45; --accent-soft:#e4f2ef;
+  --good:#146c35; --good-soft:#dcfce7; --warn:#934207; --warn-soft:#fef3c7;
+  --bad:#ad2525; --bad-soft:#fee2e2; --blue:#214eab; --blue-soft:#dbeafe;
+  --heading:Georgia,"PingFang SC","Microsoft YaHei",serif;
+  --mono:"SF Mono","Cascadia Code",Consolas,monospace;
+  --top:calc(61px + env(safe-area-inset-top)); --offset:calc(var(--top) + 16px);
+}
+[data-theme="dark"] {
+  color-scheme:dark;
+  --bg:#0f1419; --surface:#161d24; --surface-2:#1c252e; --ink:#e6edf3; --muted:#a6b7c1;
+  --line:#33424e; --accent:#54caba; --accent-ink:#91e4d5; --accent-soft:#143731;
+  --good:#83e5a3; --good-soft:#14301f; --warn:#ffd184; --warn-soft:#392b12;
+  --bad:#ffa4a4; --bad-soft:#411d23; --blue:#98c2ff; --blue-soft:#1c3456;
+}
+* { box-sizing:border-box }
+html { -webkit-text-size-adjust:100%; scroll-behavior:smooth }
+body {
+  margin:0; padding-bottom:env(safe-area-inset-bottom); background:var(--bg); color:var(--ink);
+  font:16px/1.78 -apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI","Microsoft YaHei",sans-serif;
+  overflow-wrap:anywhere; -webkit-font-smoothing:antialiased;
+}
+a { color:var(--accent); text-underline-offset:4px }
+button, input { font:inherit; color:inherit; accent-color:var(--accent); cursor:pointer }
+button, .button {
+  display:inline-flex; align-items:center; justify-content:center; min-height:44px; font-size:14px;
+  line-height:1.45; color:var(--ink); text-decoration:none; background:var(--surface);
+  border:1px solid var(--line); border-radius:9px; padding:8px 12px; -webkit-tap-highlight-color:transparent;
+}
+button:not(:disabled):hover,.button:hover { border-color:var(--accent) }
+button:disabled { cursor:default; opacity:1 }
+button[aria-pressed="true"],.button.next { background:var(--accent); color:var(--surface); border-color:var(--accent); font-weight:650 }
+:focus-visible { outline:3px solid var(--accent); outline-offset:3px }
+::selection { background:var(--accent-soft); color:var(--accent-ink) }
+.site-header {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; position:sticky; top:0; z-index:3;
+  min-height:var(--top); padding:calc(8px + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));
+  background:var(--surface); border-bottom:1px solid var(--line);
+}
+.site-brand,.site-actions { display:flex; align-items:center; gap:8px }
+.site-brand { text-decoration:none; color:var(--ink); font-size:15px; font-weight:650 }
+.brand-symbol { display:grid; place-items:center; width:29px; height:29px; border-radius:8px; background:var(--accent); color:var(--surface) }
+.site-trail { color:var(--muted); font-size:13px; font-weight:400; padding-left:10px; border-left:1px solid var(--line) }
+.site-actions > * { font-size:13px; padding:7px 11px; background:var(--surface-2); white-space:nowrap }
+.course-shell { display:grid; grid-template-columns:280px minmax(0,1fr); align-items:start; max-width:1280px; margin:auto }
+.course-rail {
+  position:sticky; top:var(--top); height:calc(100vh - var(--top)); padding:24px 18px; overflow-y:auto;
+  background:var(--surface); border-right:1px solid var(--line); z-index:2;
+}
+.rail-mobile-head { display:none }
+.rail-kicker,.hero-kicker,.lesson-tag { font-size:12px; font-weight:700; color:var(--accent); text-transform:uppercase; letter-spacing:.075em; margin:0 0 7px }
+.rail-title { font:700 22px/1.35 var(--heading); margin:0 0 12px }
+.rail-progress { background:var(--surface-2); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin:14px 0; font-size:13px; color:var(--muted) }
+.rail-track { background:var(--line); border-radius:12px; height:6px; margin-top:8px }
+.rail-track i { display:block; height:100%; width:0; background:var(--accent); border-radius:inherit; transition:width .2s }
+.rail-list { display:grid; gap:3px }
+.rail-item { display:flex; align-items:center; gap:10px; padding:8px; min-height:44px; font-size:14px; line-height:1.4; text-decoration:none; color:var(--ink); border-radius:8px; border:1px solid transparent }
+.rail-item:hover { background:var(--surface-2) }
+.rail-num { display:grid; place-items:center; border:1px solid var(--line); border-radius:7px; width:25px; height:25px; background:var(--surface-2); color:var(--muted); font-size:13px; font-weight:650 }
+.rail-item[aria-current] { background:var(--accent-soft); color:var(--accent-ink); border-color:var(--accent); font-weight:650 }
+.rail-item[aria-current] .rail-num { background:var(--accent); color:var(--surface) }
+.rail-item.done::after { content:"✓"; color:var(--good); margin-left:auto; font-weight:bold }
+.rail-footer { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; column-gap:8px; padding-top:12px; margin-top:14px; border-top:1px solid var(--line); font-size:13px }
+.rail-footer button { border:0; padding:0; font-size:13px; color:var(--muted); text-decoration:underline; text-underline-offset:4px }
+.course-main { min-width:0; padding:34px clamp(18px,4vw,52px) 64px; max-width:940px }
+.hero,.lesson { min-width:0; background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:clamp(20px,3.5vw,34px); margin-bottom:24px; box-shadow:0 2px 12px rgba(32,43,57,.05) }
+.lesson,.lab { scroll-margin-top:var(--offset) }
+h1,h2 { font-family:var(--heading); line-height:1.32; text-wrap:balance; margin:0 0 14px }
+h1 { font-size:clamp(26px,5.4vw,38px); letter-spacing:-.02em }
+h2 { font-size:clamp(21px,4.6vw,27px) }
+h3 { font-size:17px; line-height:1.5; margin:22px 0 8px }
+p { margin:0 0 13px }
+ol,ul { margin:8px 0 16px; padding-left:1.35em }
+li { margin-bottom:7px }
+code { font: .9em/1.5 var(--mono); background:var(--surface-2); border:1px solid var(--line); border-radius:5px; padding:1px 4px }
+.hero-pills,.buttons,.legend { display:flex; flex-wrap:wrap; align-items:center; gap:7px }
+.pill { font-size:12.5px; color:var(--accent-ink); background:var(--accent-soft); padding:4px 10px; border-radius:30px; font-weight:650 }
+.caption,figcaption,.course-foot { color:var(--muted); font-size:14px; line-height:1.65 }
+figure { margin:16px 0 }
+figcaption { margin-top:10px }
+.subtitles { border:1px solid var(--line); border-radius:12px; padding:6px 16px; background:var(--surface-2) }
+.subtitles div { display:flex; gap:12px; align-items:baseline; font-size:clamp(16px,2.4vw,19px); font-weight:600; padding:12px 0 }
+.subtitles div + div { border-top:1px dashed var(--line) }
+.subtitles small { flex:none; font-weight:500; font-size:13px; color:var(--muted) }
+mark { border-radius:5px; padding:2px 3px; background:var(--warn-soft); color:var(--warn) }
+mark.correct { background:var(--good-soft); color:var(--good) }
+.prereq { margin:16px 0 0; font-size:14px; border-left:3px solid var(--accent); padding-left:12px; color:var(--muted) }
+.callout,.compare > div,.step-card,details { background:var(--surface-2); border:1px solid var(--line); border-radius:10px; padding:13px 15px; font-size:15px }
+.callout { margin:15px 0 }
+.callout.tip { background:var(--accent-soft); border-color:var(--accent) }
+.callout.warn { background:var(--warn-soft); border-color:var(--warn) }
+.callout strong,.compare b,.step-card b { display:block; margin-bottom:3px }
+.compare,.step-cards { display:grid; gap:10px; margin:14px 0 }
+.compare { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.compare b,.step-card b { color:var(--accent-ink) }
+.step-card { display:grid; grid-template-columns:90px minmax(0,1fr); gap:12px; align-items:baseline }
+.step-card b { margin:0 }
+.timeline { margin:16px 0 18px; padding:2px 0 0; list-style:none }
+.timeline li { display:grid; grid-template-columns:68px minmax(0,1fr); gap:13px; margin:0; font-size:15px }
+.timeline span { position:relative; border-left:2px solid var(--line); padding:0 0 13px 18px }
+.timeline li:last-child span { padding-bottom:0; border-color:transparent }
+.timeline span::before { content:""; position:absolute; top:.5em; left:-6px; background:var(--accent); border-radius:50%; width:10px; height:10px }
+.timeline b { font-variant-numeric:tabular-nums; color:var(--accent-ink); text-align:right }
+.formula { background:#161e29; color:#e6edf3; font:14px/1.85 var(--mono); padding:13px 16px; border-radius:10px; margin:14px 0; white-space:pre-wrap }
+.formula b { color:#8ae9cc }
+details { margin:9px 0 }
+summary { color:var(--accent-ink); cursor:pointer; font-weight:650 }
+details p { margin:9px 0 0 }
+.lab { padding:18px; margin:18px 0; background:var(--surface-2); border:1.5px solid var(--accent); border-radius:13px; font-size:15px }
+.lab h3 { display:flex; align-items:center; flex-wrap:wrap; gap:8px; color:var(--accent-ink); margin:0 0 10px; font-size:16px }
+.lab-badge { font-size:12px; letter-spacing:.03em; border-radius:99px; background:var(--accent); color:var(--surface); padding:4px 9px }
+.lab p:last-child { margin-bottom:0 }
+.buttons { margin:10px 0 }
+.buttons button { flex:1 1 auto }
+.ctrl { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; column-gap:12px; font-size:14px; color:var(--muted) }
+output { color:var(--accent-ink); font-weight:bold; font-variant-numeric:tabular-nums }
+input[type="range"] { width:100%; min-width:0; margin:0; height:42px; touch-action:pan-y }
+input[type="checkbox"] { height:19px; width:19px; margin:0; flex:none }
+.check { display:flex; gap:9px; align-items:center; min-height:44px; font-size:14px; cursor:pointer }
+.stat-row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:13px 0 }
+.stat { min-width:0; border:1px solid var(--line); border-radius:9px; padding:10px; background:var(--surface) }
+.stat span { display:block; color:var(--muted); font-size:13px; line-height:1.4 }
+.stat b { display:block; margin-top:5px; font-size:18px; font-variant-numeric:tabular-nums; line-height:1.35 }
+.result { padding:10px 12px; background:var(--accent-soft); color:var(--accent-ink); border-radius:9px; margin:12px 0 0; font-size:14px }
+.result.alert { background:var(--warn-soft); color:var(--warn) }
+.bar { height:31px; display:flex; background:var(--line); border-radius:7px; overflow:hidden; font-size:13px; font-weight:bold }
+.bar span { display:grid; place-items:center; flex:none; transition:width .18s; font-variant-numeric:tabular-nums }
+.bar-label { display:flex; justify-content:space-between; flex-wrap:wrap; margin:10px 0 4px; font-size:14px; gap:4px }
+.legend { font-size:13px; margin-top:8px }
+.legend span,.legend b { padding:2px 7px; border-radius:5px }
+.reuse { background:var(--good-soft); color:var(--good) }
+.overlap { background:var(--warn-soft); color:var(--warn) }
+.new { background:var(--blue-soft); color:var(--blue) }
+.tokens { display:flex; gap:6px; flex-wrap:wrap; padding:10px; background:var(--surface); border:1px solid var(--line); border-radius:10px }
+.token { flex:auto; min-width:42px; padding:5px; border-radius:7px; text-align:center; font-weight:650; line-height:1.5 }
+.token small { display:block; font-size:12px; font-weight:500 }
+.token.rejected { color:var(--bad); background:var(--bad-soft) }
+.token.rejected b { text-decoration:line-through }
+.token.idle { color:var(--muted); background:var(--surface-2) }
+.draft-controls { margin:12px 0; display:flex; align-items:center; gap:8px }
+.draft-controls b { margin-right:auto; font-size:14px }
+.draft-controls button:disabled { color:var(--muted); cursor:default }
+.wave { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:5px; margin:9px 0 }
+.wave span { border-radius:6px; font-size:13px; font-weight:bold; text-align:center; padding:9px 0 }
+.tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin:10px 0 2px }
+.tiles span { text-align:center; border-radius:5px; font:600 13px/2 var(--mono); padding:2px 0 }
+.tiles .empty { color:var(--muted); border:1px dashed var(--line); background:var(--surface) }
+table { border-spacing:0; width:100%; border-radius:9px; overflow:hidden; border:1px solid var(--line); font-size:14px; background:var(--surface); line-height:1.55; margin:12px 0 }
+th,td { text-align:left; padding:10px; vertical-align:top }
+th { background:var(--surface-2); color:var(--muted) }
+td { border-top:1px solid var(--line) }
+.audit th,.audit td { font-variant-numeric:tabular-nums; padding:9px 4px; text-align:center }
+.fail { background:var(--bad-soft); color:var(--bad); font-weight:650 }
+.quiz { margin-top:22px; padding:16px; border-radius:11px; background:var(--surface-2); border:1px solid var(--line) }
+.quiz-q { font-size:15px; font-weight:650; line-height:1.55; margin-bottom:10px }
+.quiz-opts { display:grid; gap:8px }
+.quiz-opt { text-align:left; justify-content:start; gap:8px; font-size:14px; padding:10px 12px }
+.quiz-opt.correct { background:var(--good-soft); border-color:var(--good); color:var(--good); font-weight:600 }
+.quiz-opt.wrong { background:var(--bad-soft); border-color:var(--bad); color:var(--bad) }
+.quiz-fb { color:var(--muted); margin:9px 0 0; font-size:14px; line-height:1.55 }
+.quiz-fb:empty { margin:0 }
+.lesson-nav { display:flex; gap:9px; justify-content:space-between; margin-top:17px; padding-top:14px; border-top:1px solid var(--line) }
+.lesson-nav a { font-size:14px }
+.lesson-nav .next { margin-left:auto }
+.course-foot { display:flex; align-items:center; flex-wrap:wrap; gap:10px; justify-content:space-between }
+@media (max-width:960px) {
+  :root { --offset:calc(var(--top) + 70px) }
+  .course-shell { grid-template-columns:minmax(0,1fr) }
+  .site-trail,.rail-kicker,.rail-title { display:none }
+  .course-rail {
+    padding:5px max(14px,env(safe-area-inset-right)) 5px max(14px,env(safe-area-inset-left));
+    border:0; border-bottom:1px solid var(--line); height:auto;
+    max-height:calc(100vh - var(--top) - 30px); max-height:calc(100dvh - var(--top) - 30px);
+  }
+  .rail-mobile-head { display:flex; gap:10px; align-items:center; justify-content:space-between; font-size:13px; font-weight:600 }
+  .rail-mobile-head button { flex:none; color:var(--accent-ink); border-color:var(--accent); background:var(--accent-soft) }
+  #rail-mobile-meta { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .rail-body.collapsed { display:none }
+  .course-main { max-width:100%; padding:16px max(14px,env(safe-area-inset-right)) 48px max(14px,env(safe-area-inset-left)) }
+}
+@media (max-width:680px) {
+  .compare { grid-template-columns:minmax(0,1fr) }
+  .wave { grid-template-columns:repeat(6,minmax(0,1fr)) }
+  .hero,.lesson { margin-bottom:16px; padding:18px 15px; border-radius:14px }
+  .step-card { grid-template-columns:minmax(0,1fr); gap:2px }
+  .subtitles { padding:3px 12px }
+  .subtitles div { display:block; padding:10px 0 }
+  .subtitles small { display:block; margin-bottom:3px }
+  .lab,.quiz { padding:13px 11px }
+  .site-header { padding-left:max(12px,env(safe-area-inset-left)); padding-right:max(12px,env(safe-area-inset-right)) }
+  .site-actions { gap:5px }
+  .site-actions > * { padding:7px 9px }
+  .stat-row { gap:6px }
+  .stat { padding:9px 7px }
+  .stat b { font-size:16px }
+  .stat span,.audit { font-size:12.5px }
+  th,td { padding:8px }
+}
+@media (max-width:375px) {
+  .site-actions .wide { display:none }
+  .site-brand { font-size:14px; white-space:nowrap }
+  h1 { font-size:clamp(20px,7vw,25px) }
+  .course-main { padding-inline:9px }
+  .lesson,.hero { padding-inline:12px }
+  .stat-row { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .stat:last-child { grid-column:1 / -1 }
+  .stat:last-child b { display:inline; margin:0 }
+  .stat:last-child span { display:inline; margin-right:8px }
+  .draft-controls button,.lesson-nav a { padding-inline:9px }
+}
+@media (max-width:330px) {
+  .brand-symbol { display:none }
+  .site-actions > * { padding-inline:7px }
+}
+@media (prefers-reduced-motion:reduce) {
+  html { scroll-behavior:auto }
+  * { transition:none !important }
+}
+@media print {
+  .site-header,.course-rail,.lesson-nav,.quiz,.buttons,.draft-controls { display:none }
+  .course-shell { display:block }
+  .course-main { padding:0; max-width:none }
+  .lesson,.hero { box-shadow:none; border:none; padding:0 }
+  h2,h3 { break-after:avoid }
+  .lab,figure,.compare { break-inside:avoid }
+}
+</style>
+</head>
+<body id="top">
+<header class="site-header">
+  <a class="site-brand" href="index.html">
+    <span class="brand-symbol" aria-hidden="true">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6"/>
+      </svg>
+    </span>
+    Liu Wei<span class="site-trail">The learning collection</span>
+  </a>
+  <div class="site-actions">
+    <a class="button" href="index.html">首页 ↗</a>
+    <a class="button save-link" href="streaming-asr-v8-tutorial.html" download>保存<span class="wide">&nbsp;HTML</span>&nbsp;↓</a>
+    <button id="theme-toggle" type="button">深色</button>
+  </div>
+</header>
+
+<div class="course-shell">
+  <aside class="course-rail" aria-label="课程目录">
+    <div class="rail-mobile-head">
+      <span id="rail-mobile-meta">Streaming ASR · v8</span>
+      <button id="curriculum-toggle" type="button" aria-expanded="false" aria-controls="rail-body">目录 ▾</button>
+    </div>
+    <div class="rail-body collapsed" id="rail-body">
+      <p class="rail-kicker">Streaming ASR · 进阶篇</p>
+      <h2 class="rail-title">流式语音识别 v8<br>按下「完成」之后</h2>
+      <div class="rail-progress">
+        <span id="rail-progress-text">已完成 0 / 9 题自测</span>
+        <div class="rail-track" aria-hidden="true"><i id="rail-progress-bar"></i></div>
+      </div>
+      <nav class="rail-list" id="rail-list" aria-label="课程列表"></nav>
+      <div class="rail-footer">
+        <a href="streaming-asr-tutorial.html">← 回看入门篇</a>
+        <button type="button" id="reset-quiz">重做自测</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="course-main">
+    <section class="hero">
+      <p class="hero-kicker">交互式工程教程 · Streaming ASR v8</p>
+      <h1>按下「完成」，还能把<br>「西门」改成「东门」吗？</h1>
+      <p>你说的是东门，手机上却已经打出了西门。此时点下完成，系统既要改对这个字，又不想从头再听一遍。入门篇讲了怎么接着已有的文字往下写。这次我们跟着同一句话，看 v8 怎么复用计算、撤回猜错的字，还让其他人的字幕继续刷新。</p>
+      <figure>
+        <div class="subtitles">
+          <div><small>屏幕上的临时稿</small><span>周五上午十点在南站<mark>西</mark>门等我，然后一起去看展。</span></div>
+          <div><small>应该交付的终稿</small><span>周五上午十点在南站<mark class="correct">东</mark>门等我，然后一起去看展。</span></div>
+        </div>
+        <figcaption>只改一个字，前后两段计算分别能复用多少？<a href="#lab-verify">直接动手纠错 →</a></figcaption>
+      </figure>
+      <div class="hero-pills">
+        <span class="pill">9 节课</span><span class="pill">5 个交互实验</span><span class="pill">9 道自测</span><span class="pill">可离线阅读</span>
+      </div>
+      <p class="prereq">写过缓存和任务队列就能读。没接触过语音识别，可以先读<a href="streaming-asr-tutorial.html">入门篇</a>。文中的语句、容量、时间和实验参数都是教学示例，不是实际服务的配置或跑分。</p>
+      <noscript><p>课文可以直接阅读。启用 JavaScript 后可操作实验和自测。</p></noscript>
+    </section>
+
+    <article class="lesson" id="l1" data-title="两只计时器">
+      <p class="lesson-tag">第 01 课 · 请求的一生</p>
+      <h2>首字出来很快，为什么提交还会卡？</h2>
+      <p>想象一个语音输入框。说话时，识别器不断给出可修改的<strong>临时结果（IR）</strong>。等到自然停顿、音频结束，或者用户按下「完成」，它要给出这一段的<strong>终稿（Final）</strong>。</p>
+      <p>用户主动要求“到这里为止，立刻定稿”，叫 <strong>ForceCommit</strong>。它指定这段话的结束位置，不要求整条连接断开，也不代表系统可以直接把最后一条 IR 拿来交卷。</p>
+      <ol class="timeline" aria-label="一条语音的示例时间线">
+        <li><b>0.00 s</b><span>开始说话。客户端一边录音，一边送出声音。</span></li>
+        <li><b>0.80 s</b><span>屏幕首次显示「周五上午」。首字等待时间 <b>TTFP = 800 ms</b>。</span></li>
+        <li><b>5.76 s</b><span>临时稿还写着「南站西门」。这时可以继续修订。</span></li>
+        <li><b>6.00 s</b><span>用户按下完成。固定本段音频边界，开始计提交延迟。</span></li>
+        <li><b>6.12 s</b><span>收到「南站东门」的完整终稿。<b>TTF = 120 ms</b>。</span></li>
+      </ol>
+      <h3>把问题拆成三个问题</h3>
+      <div class="step-cards">
+        <div class="step-card"><b>少读</b><span>已经听过的声音，能不能少传一次、少算一次？这需要两种不同的缓存。</span></div>
+        <div class="step-card"><b>少写</b><span>上次写的字大部分是对的，能不能让模型一批检查，而不从第一个字开始串行生成？</span></div>
+        <div class="step-card"><b>少等</b><span>即使只差最后几步，成批新来的字幕也能把它挡住。什么时候应该暂停接新活？</span></div>
+      </div>
+      <div class="callout tip"><strong>看日志时先找计时起点</strong>首字慢，查第一批音频什么时候被送进模型。最后一下慢，先分开看排队、读输入和写剩余文字。两个指标不能互相替代。</div>
+    </article>
+
+    <article class="lesson" id="l2" data-title="缓存与重叠窗口">
+      <p class="lesson-tag">第 02 课 · Prefix Cache</p>
+      <h2>只传新增音频，为什么 GPU 还在重算？</h2>
+      <p>录音从 6 秒增长到 6.5 秒。16 kHz 单声道、每个采样点 2 字节，只补传半秒就是 16,000 字节。可是，服务端若把拼好的 6.5 秒又从头送进模型，省下的只是网络传输。</p>
+      <div class="compare">
+        <div><b>音频缓存：我手里有哪些声音？</b>记住这段录音已经收到哪一个采样点。下一包带起始位置和新增的 PCM。断线后若接不上，明确报缺失，让客户端补发完整音频。</div>
+        <div><b>前缀缓存：模型已经读到哪里？</b>把已经算过的一段模型状态存成检查点。下次从那里接着读。没有这个检查点，只要原始音频还在，仍然能从头算。</div>
+      </div>
+      <h3>为什么在边界两侧都留一点声音？</h3>
+      <p>说到「南站」时，最后一个音还没落稳。编码器需要邻近声音来判断边界。v8 先等开头积累足够上下文，再按整块保存，右边留一小段不冻结。下次编码从冻结线左边退几格，给新尾巴补上左邻居。</p>
+      <p><strong>退回去听的那几格只给编码器当上下文。</strong>语言模型已经读过它们，所以恢复检查点后要跳过重叠部分。否则「南站」可能变成「南站南站」。</p>
+      <section class="lab" id="lab-cache" aria-labelledby="cache-title">
+        <h3 id="cache-title"><span class="lab-badge">实验 1</span>拖动录音的右边界</h3>
+        <p>把等长的音频单位画成格。上次共 12 格，每 4 格存一次，保留 2 格上下文。于是只冻到第 8 格，但这个检查点依赖的声音一直到第 10 格。暂不计提示词和填充。</p>
+        <div class="buttons" role="group" aria-label="历史是否有效" id="cache-mode">
+          <button type="button" data-value="append" aria-pressed="true">正常追加</button>
+          <button type="button" data-value="edit" aria-pressed="false">改写第 10 格</button>
+          <button type="button" data-value="prompt" aria-pressed="false">换提示前缀</button>
+          <button type="button" data-value="miss" aria-pressed="false">重连后丢缓存</button>
+        </div>
+        <label class="ctrl" for="audio-length">本次完整录音 <output id="audio-count" for="audio-length"></output>
+          <input type="range" id="audio-length" min="13" max="24" value="18">
+        </label>
+        <div class="bar" id="audio-bar" aria-hidden="true"><span class="reuse"></span><span class="overlap"></span><span class="new"></span></div>
+        <div class="legend"><span class="reuse">编码跳过</span><span class="overlap">只重听</span><span class="new">交给语言模型</span></div>
+        <div class="stat-row">
+          <div class="stat"><span>需传输</span><b id="cache-send"></b></div>
+          <div class="stat"><span>需编码</span><b id="cache-encode"></b></div>
+          <div class="stat"><span>模型需读</span><b id="cache-read"></b></div>
+        </div>
+        <p class="result" id="cache-result" aria-live="polite"></p>
+      </section>
+      <div class="callout warn"><strong>不能只核对缓存键和音频长度</strong>同一会话也可能回退、重切或换提示。还要核对录音版本、实际依赖的声音和提示前缀。匹配失败时放弃旧状态，比接着一个错误的上下文计算更可靠。</div>
+    </article>
+
+    <article class="lesson" id="l3" data-title="快照与活跃状态">
+      <p class="lesson-tag">第 03 课 · 混合精度</p>
+      <h2>为什么存档用 FP32，工作时却用 BF16？</h2>
+      <p>先分清模型里的两种记忆。注意力层保留一排可查的笔记，叫 <strong>KV 缓存</strong>。另一类层把历史不断更新进一份摘要，叫<strong>递归状态</strong>。GDN 就属于后一类，此外还需要记住卷积用的最近几帧。</p>
+      <p>恢复时，笔记的位置、摘要和最近几帧必须对应同一个边界。只取回 KV，摘要还停在别处，拼出来的不是同一段历史。</p>
+      <div class="compare">
+        <div><b>跨请求保留的快照</b>后续多轮都会以它为起点。v8 的混合精度方案让这里的递归状态保留 FP32，减少反复存档时的精度损失。</div>
+        <div><b>逐步解码的工作副本</b>每写一步都要读写。活跃递归状态用 BF16 存放，单个数从 4 字节降到 2 字节，优先减少频繁搬运的数据。</div>
+      </div>
+      <p>这说的是<strong>一类状态的存储格式</strong>。并非所有权重、KV 和算术都改成了同一种精度。把低精度结果再转成 FP32，也不能恢复已经丢掉的信息。</p>
+      <section class="lab" id="lab-memory" aria-labelledby="memory-title">
+        <h3 id="memory-title"><span class="lab-badge">实验 2</span>给两个状态池算一笔账</h3>
+        <p>假设有 24 个快照，每份状态有 1,048,576 个数。另有一批正在解码的工作副本。每步只读写活跃副本各一次，忽略其他内存访问。</p>
+        <div class="buttons" role="group" aria-label="状态精度" id="precision-mode">
+          <button type="button" data-value="fp" aria-pressed="false">全 FP32</button>
+          <button type="button" data-value="mixed" aria-pressed="true">v8 混合</button>
+          <button type="button" data-value="bf" aria-pressed="false">全 BF16</button>
+        </div>
+        <label class="ctrl" for="active-count">同时活跃的副本 <output id="active-value" for="active-count"></output>
+          <input type="range" id="active-count" min="4" max="24" step="4" value="8">
+        </label>
+        <div class="bar-label"><span>状态总量</span><b id="mem-baseline"></b></div>
+        <div class="bar" id="mem-bar" aria-hidden="true"><span class="new"></span><span class="reuse"></span></div>
+        <div class="legend"><span class="new" id="mem-saved"></span><span class="reuse" id="mem-live"></span></div>
+        <div class="stat-row">
+          <div class="stat"><span>总占用</span><b id="mem-total"></b></div>
+          <div class="stat"><span>每步读写</span><b id="mem-traffic"></b></div>
+          <div class="stat"><span>比全 FP32 省</span><b id="mem-reduction"></b></div>
+        </div>
+        <p class="result" id="mem-result" aria-live="polite"></p>
+      </section>
+      <h3>连接数、缓存数和 GPU 批量是三件事</h3>
+      <p>有人正在说话，有人停下来想下一句，还有人等候定稿。连接可以一直在，快照按需保留，只有这一步真正计算的请求才占用活跃位置。缓存不足时可以淘汰空闲快照；正在恢复或重放的快照不能被别人覆盖。</p>
+      <p>还有一份更小的缓存：模型每次开头都要读的固定提示。如果提示完全相同，可以提前算好这段，连第一次存档也能用上。它不包含任何人的录音。换了自定义提示，就不能再拿这份默认状态接着算。</p>
+    </article>
+
+    <article class="lesson" id="l4" data-title="旧字幕是草稿">
+      <p class="lesson-tag">第 04 课 · 历史草稿与 MTP</p>
+      <h2>明知道「西门」可能错，为什么还要把它发给模型？</h2>
+      <p>前缀缓存解决了“少读声音”。接下来要解决“少写文字”。语言模型自己写一句话时，后一个词要等前一个词。若给它一份候选稿，它可以并行计算每个位置对下一个 token 的预测。<strong>检查一份草稿和强制模型照抄，完全不同。</strong></p>
+      <p>下面用短语代替真实 token，省略语种标记和标点。数字是位置，不是时间。假设两次临时稿的前 9 格相同：</p>
+      <div class="formula">上次：周五 上午 十点 在 南站 西 门 等 我
+这次：周五 上午 十点 在 南站 西 门 等 我 然后 一起 去 看 展
+稳妥部分：<b>周五 上午 十点 在 南站</b></div>
+      <p>就算连续两次都听成「西」，也可能连续两次都错。系统可以从公共开头往后退几格，留下较稳的草稿。真正比较时用 token ID，而不是肉眼看起来相同的字符串。</p>
+      <div class="step-cards">
+        <div class="step-card"><b>刷新 IR</b><span>在允许的条件下，可以保留已稳定的开头，或在两个候选分数很接近时暂时保留原字，以减少屏幕抖动。这种稿不能因此直接升为终稿。</span></div>
+        <div class="step-card"><b>自然结束</b><span>速度优先时，通常从较稳的共同开头取稿，再给边界留余地。只有一版临时稿时更谨慎。质量优先时，普通终稿可以彻底不用旧稿。</span></div>
+        <div class="step-card"><b>主动提交</b><span>如果声音匹配、上次结果可信，速度优先时可从最近一版取更长的候选，裁去不稳的末尾，尽量不丢掉已确认的部分。交给模型复核时，不给终稿“近似也算对”的特权。</span></div>
+      </div>
+      <div class="callout tip"><strong>旧稿猜过去，MTP 猜未来</strong>历史草稿来自上一轮已看到的字幕。多步预测（MTP）由模型为接下来几个位置提议新 token。前者有助于快速读完已有内容，后者有助于写完剩下的尾巴。两者都不能绕过终稿的目标模型验证。</div>
+    </article>
+
+    <article class="lesson" id="l5" data-title="改错与重新对齐">
+      <p class="lesson-tag">第 05 课 · Replay &amp; Resync</p>
+      <h2>第六格错了，后面的八格还能用吗？</h2>
+      <p>模型读过「西」之后算出来的「门」，是在“西”这个前提下得到的。即使新句里下一个字也恰好叫「门」，它后面的旧计算也不能直接作数。</p>
+      <ol>
+        <li><strong>截断：</strong>按顺序接受一致的候选。发现首个分歧时，用目标模型选出的「东」，停止接受后面的旧预测。</li>
+        <li><strong>重放（Replay）：</strong>把模型的记忆恢复到有效检查点，只把需要补回的正确部分重新走一遍。删除屏幕上的一个字，并不会自动撤销递归状态里的影响。</li>
+        <li><strong>重新对齐（Resync）：</strong>在条件允许时，往前生成少量新字，试着在旧稿附近找到能接上的位置。命中只是获得了一段新候选，仍须在“东”的上下文里重新检查。</li>
+      </ol>
+      <section class="lab" id="lab-verify" aria-labelledby="verify-title">
+        <h3 id="verify-title"><span class="lab-badge">实验 3</span>亲手把西门改成东门</h3>
+        <p>比较两个取稿策略。短稿取前 3 格，长稿取前 12 格。先按「下一步」走完，再关闭重新对齐，看看需要另写的格数。</p>
+        <div class="buttons" id="draft-mode" role="group" aria-label="草稿长度">
+          <button type="button" data-value="short" aria-pressed="false">保守短稿</button>
+          <button type="button" data-value="long" aria-pressed="true">主动提交长稿</button>
+        </div>
+        <label class="check"><input type="checkbox" id="resync" checked>出错后尝试重新对齐</label>
+        <div class="tokens" id="draft-tokens" aria-label="草稿逐格验证"></div>
+        <div class="draft-controls">
+          <b id="draft-step"></b>
+          <button type="button" id="draft-prev">上一步</button>
+          <button type="button" id="draft-next" class="button next">下一步</button>
+        </div>
+        <p class="result" id="draft-result" aria-live="polite"></p>
+        <p class="caption">这里数的是可以沿用的候选位置，不是 GPU 步数。纠错后主动写出的「门」算新生成的定位点，不重复计为复用。</p>
+      </section>
+      <h3>什么时候值得找回后文？</h3>
+      <p>只剩一两个字，直接写完更合算。已经接受了一段、剩余候选还很长，而且有空间继续验证，才值得尝试。找不到可靠位置，或再次失败超过预算，就正常生成，不能无限搜索。</p>
+      <p>重放本身也会占用 GPU。普通请求可以在容量允许时，等下一批输入一起重放；状态尚未恢复的请求先不参加解码。主动提交的纠错不能为了凑批一直等，应该尽快恢复。</p>
+    </article>
+
+    <article class="lesson" id="l6" data-title="提交与字幕轮流跑">
+      <p class="lesson-tag">第 06 课 · 调度与公平</p>
+      <h2>已经让终稿插队，为什么还是慢？</h2>
+      <p>问题常出在<strong>入场之后</strong>。终稿已经在 GPU 上，只差几步。每走一步，调度器又接进一大批新录音，先做一次很长的输入计算（Prefill）。最早插队的终稿反而一路走走停停。</p>
+      <div class="step-cards">
+        <div class="step-card"><b>先收尾</b><span>主动提交优先入场。它正在解码时，给当前批一小段连续计算的机会。暂停的是接纳新请求；已经在批中的 IR 仍会一起前进。</span></div>
+        <div class="step-card"><b>再放一批</b><span>到检查点后，结合等待时长、剩余容量和是否还有紧急终稿，放一批有上限的 IR 进来。成串的提交刚结束时，短暂保留这个较小的入场上限。</span></div>
+        <div class="step-card"><b>看最老的</b><span>新会话的第一条字幕可能排在队首。这时队首只等了 5 ms，后面却有人等了 200 ms。判断是否有人挨饿，要看整个队列里最长的等待时间。</span></div>
+      </div>
+      <section class="lab" id="lab-schedule" aria-labelledby="schedule-title">
+        <h3 id="schedule-title"><span class="lab-badge">实验 4</span>你来安排 GPU 的下一步</h3>
+        <p>一条已入场的终稿还差 8 步，每步 10 ms。另有 8 条 IR 等待入场，每批接 2 条，花 20 ms。把两种工作串行排开，所有方案的总工作量相同。</p>
+        <div class="buttons" id="policy-mode" role="group" aria-label="新请求入场策略">
+          <button type="button" data-value="fill" aria-pressed="false">先接完 IR</button>
+          <button type="button" data-value="sprint" aria-pressed="true">分段收尾</button>
+          <button type="button" data-value="block" aria-pressed="false">只顾终稿</button>
+        </div>
+        <label class="ctrl" for="burst">连续解码多少步再接一批 <output id="burst-value" for="burst"></output>
+          <input id="burst" type="range" min="1" max="8" value="3">
+        </label>
+        <div class="legend"><span class="reuse">D：解码 10 ms</span><span class="overlap">IR：入场 20 ms</span></div>
+        <div class="wave" id="wave" aria-label="执行顺序，按行从左到右"></div>
+        <p class="caption">每格表示一个操作，宽度不代表耗时。D8 完成时交付终稿。</p>
+        <div class="stat-row">
+          <div class="stat"><span>终稿等待</span><b id="fc-time"></b></div>
+          <div class="stat"><span>首批 IR 入场完成</span><b id="ir-time"></b></div>
+          <div class="stat"><span>终稿前入场</span><b id="ir-count"></b></div>
+        </div>
+        <p class="result" id="wave-result" aria-live="polite"></p>
+      </section>
+      <p>真实调度并不机械地一批换一批。它还会合并同一段尚未执行的旧刷新请求，保留原来的等待起点。否则每次替换都重置时钟，最需要更新的人反而总排不上。</p>
+      <p>负载也会改变第 4 课的 MTP 深度。假设每路猜 4 个新 token，连同当前输入，8 路要验证 40 个位置；每路只猜 1 个，就只需 16 个位置。持续拥挤时可以降档。跳过的深层没有跟上最新历史，所以要等这批请求退场后再升档。</p>
+      <div class="callout warn"><strong>入场不等于用户已经看到字幕</strong>实验只算到新请求读完输入。还要解码、回传并显示。因此系统验收必须在接收端计时，而不是数调度器接了多少条。</div>
+    </article>
+
+    <article class="lesson" id="l7" data-title="GPU 少搬少等">
+      <p class="lesson-tag">第 07 课 · GPU 执行</p>
+      <h2>同一个批次里，有的句子只剩一小截</h2>
+      <p>前缀复用成功后，A 只要补 1 块，B 有 4 块，C 有 2 块，D 有 1 块。若按最长的 B 给每条都开 4 份工作，就会派出 16 个任务，其中 8 个一看没活就返回。</p>
+      <div class="compare">
+        <div><b>按最长句铺满：16 个位置</b>
+          <div class="tiles" aria-label="四条请求各占四格，其中八格为空">
+            <span class="new">A1</span><span class="empty">—</span><span class="empty">—</span><span class="empty">—</span>
+            <span class="reuse">B1</span><span class="reuse">B2</span><span class="reuse">B3</span><span class="reuse">B4</span>
+            <span class="overlap">C1</span><span class="overlap">C2</span><span class="empty">—</span><span class="empty">—</span>
+            <span class="new">D1</span><span class="empty">—</span><span class="empty">—</span><span class="empty">—</span>
+          </div>
+        </div>
+        <div><b>只列真实任务：8 个位置</b>
+          <div class="tiles" aria-label="按剩余工作量排序，只保留八个有效块">
+            <span class="reuse">B1</span><span class="reuse">B2</span><span class="reuse">B3</span><span class="reuse">B4</span>
+            <span class="overlap">C1</span><span class="overlap">C2</span><span class="new">A1</span><span class="new">D1</span>
+          </div>
+          <p class="caption">每格带着原请求和块号，算完仍写回原位置。少派一半任务不代表整批快一倍。</p>
+        </div>
+      </div>
+      <h3>CPU 排谁先服务，GPU 排哪块先做</h3>
+      <p>第 6 课处理用户请求的优先级。这里是已经入场的计算块：长尾巴可以分块并行，短尾巴直接逐步更新摘要。对适合分块的工作，优先安排长任务（LPT），再用短任务填空。它不会打乱一句话里的先后依赖。</p>
+      <h3>另外两次减法</h3>
+      <ol>
+        <li><strong>把零散访问排整齐。</strong>把状态排成连续且对齐的片段。一次 16 字节访问能装 8 个 BF16 或 4 个 FP32。相邻线程也要访问相邻地址，才容易合并成更少的内存事务。</li>
+        <li><strong>只写回最终需要的东西。</strong>若只要分数最高的 token，输出层可以边算边保留局部冠军，最后比较冠军。在适合的批量上，省去把整张分数表写回显存再读出的过程。需要完整概率信息时，不能只留下冠军。</li>
+      </ol>
+      <div class="formula">假设 144 行 × 32,000 个词 × 每个分数 2 字节
+写整张分数表：<b>9,216,000 字节</b>
+再读一次选冠军：又要读同样多的数据</div>
+      <p>验证优化时，把同一个输入放在不同的批量和分块边界上。矩阵求和顺序一变，接近的两个候选可能交换名次。对递归层，这次很小的变化可能传到几个字之后。想深挖可读<a href="cuda-hopper-optimization.html">CUDA 与 Hopper 优化课</a>。</p>
+    </article>
+
+    <article class="lesson" id="l8" data-title="什么时候能直接转正">
+      <p class="lesson-tag">第 08 课 · 交付边界</p>
+      <h2>有了最后一条 IR，还需要再调用模型吗？</h2>
+      <p>“把它当候选再检查”和“原样发给用户当终稿”承担的风险不同。后者叫<strong>转正</strong>。拿这三个例子练一下：先做决定，再点开看答案。</p>
+      <details>
+        <summary>① 句尾只多了一小段静音。可以转正吗？</summary>
+        <p>有条件地可以。速度优先时，要核对音频来源、起点、覆盖范围，未覆盖的尾巴必须足够短且确实安静。临时稿还要完整、非空、未截断、没有异常重复或语种错误，并且来自严格验证的路径。</p>
+      </details>
+      <details>
+        <summary>② 两次都写「西门」，但上次为减少抖动保留了旧字呢？</summary>
+        <p>不能仅凭两次相同就转正。若临时稿跳过了一段验证，或用近似分数保留旧词，它可以作为草稿，但不能替代严格的终稿判断。若新音频里还有人声，更要把这段声音算进去。</p>
+      </details>
+      <details>
+        <summary>③ IR 比提交边界还多听了半秒，覆盖更全不是更好吗？</summary>
+        <p>不能直接转正。多听到的半秒可能属于下一段。按旧文本截几个字，不能证明它们正好对应多出来的声音。应按提交边界重新定稿。</p>
+      </details>
+      <h3>两种策略，约束要成套切换</h3>
+      <table>
+        <thead><tr><th>选择</th><th>速度优先</th><th>质量优先</th></tr></thead>
+        <tbody>
+          <tr><td>音频</td><td>临时稿和终稿的编码条件一致时，可共享有效快照。</td><td>终稿用完整声音重新编码，不拼接另一种精度的旧前缀。</td></tr>
+          <tr><td>文字</td><td>满足条件才转正；否则可用旧稿加速严格验证。</td><td>不直接转正。普通终稿从头写；长句主动提交仍可提交稳定候选复核。</td></tr>
+          <tr><td>代价</td><td>要维护版本、边界和回滚逻辑。</td><td>重算更多，尤其要测长句和高负载。</td></tr>
+        </tbody>
+      </table>
+      <p>如果一份合格的新 IR 正在路上，系统可以在截止时间内短等。到点还没回来，就自己完成终稿。终稿一旦接管，这段迟到的 IR 不能再覆盖它。</p>
+      <div class="callout tip"><strong>需要区分两种“重来”</strong>音频缓存丢了，补发对应段的完整声音。模型快照过期了，从已有的完整声音重算。前者修复数据缺口，后者修复计算状态。</div>
+    </article>
+
+    <article class="lesson" id="l9" data-title="公平验收">
+      <p class="lesson-tag">第 09 课 · 实验设计</p>
+      <h2>提交快了一倍，用户却整句都没看到字幕？</h2>
+      <p>如果先关掉所有临时字幕，GPU 当然有更多时间做终稿。再把长句提前切掉一截，最后一次提交看起来还能更快。这两种方案都没完成原来的任务。</p>
+      <section class="lab" id="lab-audit" aria-labelledby="audit-title">
+        <h3 id="audit-title"><span class="lab-badge">实验 5</span>审一份看起来更快的报告</h3>
+        <p>四路都应完整提交 10 秒语音。以客户端发出提交为零点，之前收到的 IR 才算实时字幕。切换样本，找出平均值藏起来的问题。</p>
+        <div class="buttons" id="audit-mode" role="group" aria-label="选择教学日志">
+          <button type="button" data-value="ok" aria-pressed="true">完整服务</button>
+          <button type="button" data-value="late" aria-pressed="false">提交后补发</button>
+          <button type="button" data-value="cut" aria-pressed="false">提前切段</button>
+        </div>
+        <table class="audit" aria-label="四条语音在提交前后的字幕与音频覆盖">
+          <thead><tr><th>路</th><th>提交前 IR</th><th>迟到 IR</th><th>覆盖</th><th>TTF</th></tr></thead>
+          <tbody id="audit-rows"></tbody>
+        </table>
+        <div class="stat-row">
+          <div class="stat"><span>平均 TTF</span><b id="audit-mean"></b></div>
+          <div class="stat"><span>提交前无字幕</span><b id="audit-empty"></b></div>
+          <div class="stat"><span>未覆盖全段</span><b id="audit-short"></b></div>
+        </div>
+        <p class="result" id="audit-result" aria-live="polite"></p>
+      </section>
+      <h3>一次能复现的 A/B 怎么做？</h3>
+      <ol>
+        <li><strong>固定输入。</strong>同一批音频、相同语种和提示、相同提交点。短句和长句分开看。先做单路，再让多路错峰持续推送，确认两边都进入稳态。</li>
+        <li><strong>先验收完整性。</strong>检查丢段、空终稿、错误响应、提交前没出字幕的会话、提交后迟到的刷新。既看路数，也看每路实际送入多少秒的声音。</li>
+        <li><strong>对齐时钟。</strong>在接收端分别记录首字、首个不再改写的字、两次有效字幕变化的间隔、提交到完整终稿的时间。样本足够后再看 p50、p95 和 p99。四条样例不能估计真实长尾。</li>
+        <li><strong>检查内容。</strong>统一文本规范后计算词错率（WER），另算保留标点与大小写的表面词错误率。还要统计字幕改写次数、重复和漏词。不能只报总分，单独看变差的句子。</li>
+      </ol>
+      <div class="formula">参考：meet at the <b>east</b> gate
+输出：meet at the <b>west</b> gate
+1 次替换 ÷ 5 个参考词 = <b>20% WER</b></div>
+      <p>回到开头。西门能改成东门，是因为系统复用的是合格的计算状态，旧字幕只是候选。改对之后还能尽快交卷，是因为队列给了它连续收尾的机会。别忘了同时检查，旁边那位说话的人有没有及时看到字幕。</p>
+    </article>
+    <footer class="course-foot">
+      <span>Liu Wei · The learning collection</span>
+      <span><a href="streaming-asr-tutorial.html">流式识别入门篇</a> · <a href="#top">回到顶部 ↑</a></span>
+    </footer>
+  </main>
+</div>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const text = (id, value) => { $(id).textContent = value; };
+  function el(tag, cls, label) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (label !== undefined) node.textContent = label;
+    return node;
+  }
+  function choice(id, render) {
+    const buttons = Array.from($(id).querySelectorAll('button'));
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        for (const item of buttons) item.setAttribute('aria-pressed', String(item === button));
+        render();
+      });
+    }
+  }
+  const selected = id => $(id).querySelector('[aria-pressed="true"]').dataset.value;
+  const root = document.documentElement;
+  const themeKey = 'streaming-asr-theme';
+  const quizKey = 'streaming-asr-v8-solved-1';
+  let storage;
+  try {
+    storage = window.localStorage;
+  } catch (err) {
+    console.warn('浏览器未开放本地存储，进度只在本页保留。', err);
+  }
+  function save(key, value) {
+    if (!storage) return;
+    try {
+      storage.setItem(key, value);
+    } catch (err) {
+      storage = null;
+      console.warn('进度无法保存，请继续在本页学习。', err);
+    }
+  }
+  function theme(value) {
+    root.dataset.theme = value;
+    text('theme-toggle', value === 'dark' ? '浅色' : '深色');
+  }
+  theme(storage?.getItem(themeKey) || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  $('theme-toggle').addEventListener('click', () => {
+    theme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+    save(themeKey, root.dataset.theme);
+  });
+
+  const questions = [
+    ['首字在 0.8 秒出现，6 秒提交，6.12 秒收到完整终稿。主动提交的 TTF 是多少？',
+     ['800 ms', '120 ms', '6,120 ms'], 1,
+     '从提交到收到终稿，两个时间戳相减。首字有另一只计时器。'],
+    ['冻结到第 8 格，为什么改写第 10 格也可能让快照失效？',
+     ['编码时用过右侧上下文', '缓存只能保存偶数格', '网络只能传整段音频'], 0,
+     '缓存的依赖范围可以比它代表的输出范围更长。'],
+    ['只把解码工作副本从 FP32 改成 BF16，最直接减少了什么？',
+     ['需要识别的字数', '所有缓存的总大小减半', '这份状态每步的读写字节数'], 2,
+     '同样数量的元素，每个从 4 字节变成 2 字节，其他数据不随之减半。'],
+    ['主动提交时多带一段不完全稳定的旧稿，为什么仍有机会改对？',
+     ['终稿会按当前音频严格验证候选', '出现两次的字永远不会错', '长稿会被当成不可更改的前缀'], 0,
+     '候选用于减少串行生成。临时稿的宽松接受规则不能直接用于终稿。'],
+    ['「西」改成「东」后，新生成的「门」和旧稿对上了。接着怎么做？',
+     ['直接拼回整段旧后文', '用新上下文重新检查后面的候选', '在文字上替换，不恢复模型状态'], 1,
+     '相同的字只提供对齐位置，不证明旧计算仍然有效。'],
+    ['紧急终稿获得连续解码时间时，已入场的临时字幕怎么办？',
+     ['全部撤销', '必须等所有终稿结束', '仍然可以一起解码'], 2,
+     '有界收尾限制的是新请求入场，不是已经在计算的请求。'],
+    ['四条请求分别剩 1、4、2、1 块工作，按真实块排任务要派出几块？',
+     ['8 块', '12 块', '16 块'], 0,
+     '直接相加得到 8。按最长句铺满才需要 16 个位置。'],
+    ['临时稿只少听了一小段，但这段里还有人在说话。能直接转正吗？',
+     ['可以，时间短就够了', '不能，需要把遗漏的声音算进去', '可以，只要两次文本相同'], 1,
+     '时间接近不代表声音已覆盖。一个很短的「不」就可能反转意思。'],
+    ['某方案平均 TTF 更低，但四路中两路的首条字幕在提交后才到。能宣布获胜吗？',
+     ['可以，平均值已经证明了', '可以，把迟到字幕也算进来', '不能，它没提供同等的实时字幕服务'], 2,
+     '先核对提交前的实际字幕、全段覆盖和错误，再在同样负载下比较延迟。']
+  ];
+  const lessons = Array.from(document.querySelectorAll('.lesson'));
+  const solved = new Set((storage?.getItem(quizKey) || '').split(',').filter(id => lessons.some(l => l.id === id)));
+  const links = [];
+  let current = 0;
+  const mobile = matchMedia('(max-width:960px)');
+  function showRail(open) {
+    $('rail-body').classList.toggle('collapsed', !open);
+    $('curriculum-toggle').setAttribute('aria-expanded', String(open));
+    text('curriculum-toggle', open ? '收起 ▴' : '目录 ▾');
+  }
+  showRail(!mobile.matches);
+  mobile.addEventListener('change', () => showRail(!mobile.matches));
+  $('curriculum-toggle').addEventListener('click', () => showRail($('rail-body').classList.contains('collapsed')));
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && mobile.matches && !$('rail-body').classList.contains('collapsed')) {
+      showRail(false);
+      $('curriculum-toggle').focus();
+    }
+  });
+  function progress() {
+    const n = lessons.length;
+    text('rail-progress-text', `已完成 ${solved.size} / ${n} 题自测` + (storage ? '' : ' · 仅本页'));
+    $('rail-progress-bar').style.width = `${100 * solved.size / n}%`;
+    text('rail-mobile-meta', `${current + 1}/${n} · ${lessons[current].dataset.title} · ${solved.size}/${n} ✓`);
+    links.forEach((link, i) => {
+      link.classList.toggle('done', solved.has(lessons[i].id));
+      if (i === current) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    });
+  }
+  function anchor(href, label, cls) {
+    const a = el('a', cls, label);
+    a.href = href;
+    return a;
+  }
+  function quiz(lesson, i) {
+    const [question, answers, correct, why] = questions[i];
+    const box = el('section', 'quiz');
+    const prompt = el('p', 'quiz-q', `自测 ${i + 1} · ${question}`);
+    prompt.id = `question-${i + 1}`;
+    box.setAttribute('aria-labelledby', prompt.id);
+    const options = el('div', 'quiz-opts');
+    const feedback = el('p', 'quiz-fb');
+    feedback.setAttribute('aria-live', 'polite');
+    function answer(index) {
+      const right = index === correct;
+      Array.from(options.children).forEach((button, j) => {
+        button.classList.toggle('correct', right && j === index);
+        button.classList.toggle('wrong', !right && j === index);
+        button.disabled = right;
+      });
+      feedback.textContent = right ? `答对了！${why}` : `再试一次。${why}`;
+      if (right) solved.add(lesson.id);
+    }
+    answers.forEach((label, j) => {
+      const button = el('button', 'quiz-opt', `${'ABC'[j]}. ${label}`);
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        answer(j);
+        save(quizKey, Array.from(solved).join(','));
+        progress();
+      });
+      options.append(button);
+    });
+    box.append(prompt, options, feedback);
+    if (solved.has(lesson.id)) answer(correct);
+    return box;
+  }
+  lessons.forEach((lesson, i) => {
+    const link = anchor('#' + lesson.id, '', 'rail-item');
+    link.append(el('span', 'rail-num', i + 1), el('span', '', lesson.dataset.title));
+    link.addEventListener('click', () => { if (mobile.matches) showRail(false); });
+    links.push(link);
+    $('rail-list').append(link);
+    const nav = el('nav', 'lesson-nav');
+    nav.setAttribute('aria-label', `第 ${i + 1} 课导航`);
+    if (i) nav.append(anchor('#' + lessons[i - 1].id, '← 上一课', 'button'));
+    const next = lessons[i + 1];
+    nav.append(next ? anchor('#' + next.id, `${next.dataset.title} →`, 'button next') :
+                      anchor('index.html', '返回首页 ↗', 'button next'));
+    lesson.append(quiz(lesson, i), nav);
+  });
+  $('reset-quiz').addEventListener('click', () => {
+    solved.clear();
+    save(quizKey, '');
+    lessons.forEach((lesson, i) => lesson.querySelector('.quiz').replaceWith(quiz(lesson, i)));
+    progress();
+  });
+  progress();
+  function trackLesson() {
+    // Anchor scrolling rounds to a device pixel; lesson boxes can still have fractional coordinates.
+    const line = parseFloat(getComputedStyle(lessons[0]).scrollMarginTop) + 1;
+    let index = 0;
+    lessons.forEach((lesson, i) => { if (lesson.getBoundingClientRect().top <= line) index = i; });
+    if (window.scrollY + window.innerHeight >= root.scrollHeight - 2) index = lessons.length - 1;
+    if (index !== current) { current = index; progress(); }
+  }
+  window.addEventListener('scroll', trackLesson, { passive:true });
+  window.addEventListener('resize', trackLesson);
+  trackLesson();
+
+  function segments(id, values, scale) {
+    const total = scale || values.reduce((a, b) => a + b, 0);
+    values.forEach((n, i) => {
+      const block = $(id).children[i];
+      block.style.width = `${100 * n / total}%`;
+      block.textContent = n || '';
+    });
+  }
+  function cache() {
+    const mode = selected('cache-mode');
+    const n = Number($('audio-length').value);
+    const frozen = mode === 'append' ? 8 : 0;
+    const overlap = Math.min(2, frozen);
+    const retained = mode === 'miss' ? 0 : mode === 'edit' ? 9 : 12;
+    const notes = {
+      append:'第 1～6 格无需重听。第 7、8 格只为编码器提供上下文，语言模型从第 9 格继续。',
+      edit:'从第 10 格开始补传。虽然前 8 格没有变，第 10 格却参与过边界计算，所以旧快照不能用。',
+      prompt:'声音没变，仍然只传增量。但提示前缀变了，不能恢复旧的模型状态。此例走完整重算路径。',
+      miss:'接收方缺少声音的开头，先补齐原始音频，再从头建立模型状态。'
+    };
+    text('audio-count', `${n} 格`);
+    text('cache-send', `${n - retained} 格`);
+    text('cache-encode', `${n - frozen + overlap} 格`);
+    text('cache-read', `${n - frozen} 格`);
+    segments('audio-bar', [frozen - overlap, overlap, n - frozen]);
+    text('cache-result', notes[mode] + ` 本轮处理后，按整块最多可冻到第 ${Math.floor((n - 2) / 4) * 4} 格。`);
+  }
+  choice('cache-mode', cache);
+  $('audio-length').addEventListener('input', cache);
+  cache();
+
+  function memory() {
+    const mode = selected('precision-mode');
+    const active = Number($('active-count').value);
+    const snapshot = 24 * (mode === 'bf' ? 2 : 4);
+    const work = active * (mode === 'fp' ? 4 : 2);
+    const full = (24 + active) * 4;
+    text('active-value', `${active} 份`);
+    text('mem-baseline', `全 FP32：${full} MiB`);
+    text('mem-saved', `快照 ${snapshot} MiB`);
+    text('mem-live', `工作副本 ${work} MiB`);
+    segments('mem-bar', [snapshot, work], full);
+    text('mem-total', `${snapshot + work} MiB`);
+    text('mem-traffic', `${2 * work} MiB`);
+    text('mem-reduction', `${(100 * (full - snapshot - work) / full).toFixed(1)}%`);
+    text('mem-result', {
+      fp:'切到混合模式看一眼：总占用没有减半，每步需要读写的这一类状态却少了一半。',
+      mixed:'现在切到全 BF16：可以继续节省快照容量，但这一步的活跃状态读写量不会再减少。',
+      bf:'两类状态都缩小了。代价是下一轮也要从低精度快照出发。只看这笔内存账，无法判断最终错词率。'
+    }[mode]);
+  }
+  choice('precision-mode', memory);
+  $('active-count').addEventListener('input', memory);
+  memory();
+
+  const sentence = ['周五','上午','十点','在','南站','东','门','等','我','然后','一起','去','看','展'];
+  const old = sentence.slice();
+  old[5] = '西';
+  let step = 0;
+  function draft() {
+    const long = selected('draft-mode') === 'long';
+    const count = long ? 12 : 3;
+    const align = long && $('resync').checked;
+    $('resync').disabled = !long;
+    text('draft-step', `${step + 1}/4 · ${['取稿','查错','恢复','定稿'][step]}`);
+    $('draft-prev').disabled = step === 0;
+    text('draft-next', step === 3 ? '再来一次' : '下一步');
+    const strip = $('draft-tokens');
+    strip.replaceChildren();
+    let reused = 0;
+    sentence.forEach((word, i) => {
+      let token = old[i], label = i < count ? '候选' : '未送', color = i < count ? 'overlap' : 'idle';
+      if (step > 0 && i < Math.min(count, 5)) {
+        label = '通过'; color = 'reuse';
+      } else if (step === 1 && long && i === 5) {
+        label = '拒绝'; color = 'rejected';
+      } else if (step === 1 && i < count) {
+        label = '失效'; color = 'idle';
+      } else if (step === 2) {
+        if (long && i === 5) {
+          token = word; label = '修正'; color = 'new';
+        } else if (align && i === 6) {
+          token = word; label = '定位'; color = 'new';
+        } else if (align && i < count) {
+          label = '待复核'; color = 'overlap';
+        } else {
+          token = '…'; label = '待写'; color = 'idle';
+        }
+      } else if (step === 3) {
+        token = word;
+        const match = align && i > 6 && i < count;
+        label = match ? '复核' : '新写'; color = match ? 'reuse' : 'new';
+      }
+      if (color === 'reuse') reused++;
+      const cell = el('span', `token ${color}`);
+      cell.append(el('b', '', token), el('small', '', label));
+      strip.append(cell);
+    });
+    const notes = [
+      `送去 ${count} 格候选。${long ? '「西」也在里面，但它还没有得到终稿认可。' : '这次没有把可能出错的「西」送进去。'}`,
+      long ? '前 5 格通过。第 6 格模型选「东」，拒绝「西」。不能沿用以「西」为前提算出的后文。' : '前 3 格都通过。没有更多候选，也就没有出错后可以找回的后文。',
+      align ? '恢复正确的前缀，写出「东」，再写出「门」。在旧稿里找到「门」后，取回后面 5 格作为候选，重新复核。' :
+        long ? '恢复后写出「东」。关闭了重新对齐，后文全部沿着正确的上下文重新生成。' : '直接从「十点」之后写下去。本轮没有失配，不需要回滚。',
+      `终稿：${sentence.join('')}。沿用 ${reused} 格，另写 ${sentence.length - reused} 格。${align ? '后面的 5 格是复核通过后才沿用的。' : '对比另一种策略，最终的门应该是同一扇。'}`
+    ];
+    text('draft-result', notes[step]);
+  }
+  function restartDraft() { step = 0; draft(); }
+  choice('draft-mode', restartDraft);
+  $('resync').addEventListener('change', restartDraft);
+  $('draft-prev').addEventListener('click', () => { step = Math.max(0, step - 1); draft(); });
+  $('draft-next').addEventListener('click', () => { step = (step + 1) % 4; draft(); });
+  draft();
+
+  function schedule() {
+    const policy = selected('policy-mode');
+    const burst = Number($('burst').value);
+    $('burst').disabled = policy !== 'sprint';
+    text('burst-value', policy === 'sprint' ? `${burst} 步` : '不适用');
+    const order = [];
+    let waiting = 4;
+    function admit() { order.push('IR'); waiting--; }
+    if (policy === 'fill') while (waiting) admit();
+    for (let d = 1; d <= 8; d++) {
+      order.push('D' + d);
+      if (policy === 'sprint' && d < 8 && d % burst === 0 && waiting) admit();
+    }
+    while (waiting) admit();
+    const wave = $('wave');
+    wave.replaceChildren();
+    let time = 0, first = 0, finish = 0, admitted = 0;
+    for (const op of order) {
+      const ir = op === 'IR';
+      time += ir ? 20 : 10;
+      if (ir && !first) first = time;
+      if (ir && !finish) admitted += 2;
+      if (op === 'D8') finish = time;
+      wave.append(el('span', ir ? 'overlap' : 'reuse', op));
+    }
+    text('fc-time', `${finish} ms`);
+    text('ir-time', `${first} ms`);
+    text('ir-count', `${admitted} / 8`);
+    text('wave-result', `总工作时间 ${time} ms。` + (admitted === 0 ? '终稿最快，但整段收尾期间，没有新 IR 入场。' :
+      admitted === 8 ? '所有 IR 都抢在终稿之前入场，终稿被推迟了 80 ms。' :
+      `终稿比先接完所有 IR 早了 ${time - finish} ms，仍有 ${admitted} 条 IR 在它结束前入场。`));
+  }
+  choice('policy-mode', schedule);
+  $('burst').addEventListener('input', schedule);
+  schedule();
+
+  function audit() {
+    const mode = selected('audit-mode');
+    const times = {ok:[110,130,120,120], late:[60,80,70,70], cut:[50,60,60,70]}[mode];
+    const events = [[-8100,-4800,-1100],[-7550,-3050],[-6700,-5200,-1900],[-8000,-2500]];
+    if (mode === 'late') { events[1] = [20,45]; events[3] = [15]; }
+    const rows = $('audit-rows');
+    rows.replaceChildren();
+    let empty = 0, late = 0, short = 0;
+    events.forEach((list, index) => {
+      const before = list.filter(ms => ms < 0).length;
+      const after = list.length - before;
+      const seconds = mode === 'cut' && index === 2 ? 7 : 10;
+      if (!before) empty++;
+      if (seconds < 10) short++;
+      late += after;
+      const tr = el('tr');
+      tr.append(el('td', '', 'ABCD'[index]), el('td', before ? '' : 'fail', before),
+        el('td', after ? 'fail' : '', after), el('td', seconds < 10 ? 'fail' : '', `${seconds}s`),
+        el('td', '', `${times[index]}ms`));
+      rows.append(tr);
+    });
+    text('audit-mean', `${times.reduce((a,b) => a+b, 0) / times.length} ms`);
+    text('audit-empty', `${empty} 路`);
+    text('audit-short', `${short} 路`);
+    $('audit-result').classList.toggle('alert', Boolean(empty || late || short));
+    text('audit-result', late ? `不可比：${late} 条 IR 是提交后补发的。B 和 D 在说话时都没有字幕。` :
+      short ? '不可比：C 只覆盖了 7 秒。缺了最后 3 秒，即使响应快也不算完整定稿。' :
+      '通过这三项检查。每路提交前都有字幕、没有迟到的刷新、覆盖了完整音频。还需核对字幕间隔、负载和转写质量。');
+  }
+  choice('audit-mode', audit);
+  audit();
+})();
+</script>
+</body>
+</html>
